@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>compose.js checks</title>
+<pre id="out"></pre>
+<script type="module">
+// Checks js/compose.js: the step-editor strings become bar events that tile the bar exactly, with notes where they were written.
+import { fitPattern, barEvents, cellKinds, cycle, hasNotes } from '../js/compose.js';
+const out = [], ok = (name, cond, extra = '') => out.push(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ' ' + extra : ''}`);
+const show = ev => ev.map(e => (e.rest ? 'r' : 'n') + e.s + ':' + e.d).join(' ');
+const tiles = (ev, n) => { let s = 0; for (const e of ev) { if (e.s !== s || e.d < 1) return false; s += e.d; } return s === n; };
+
+const cases = {
+  'x---x---x---x---': 'n0:4 n4:4 n8:4 n12:4',
+  'x-x-x-x-x---x---': 'n0:2 n2:2 n4:2 n6:2 n8:4 n12:4',
+  'x--.x.x.xxxx----': 'n0:3 r3:1 n4:1 r5:1 n6:1 r7:1 n8:1 n9:1 n10:1 n11:4 r15:1', // a held last sixteenth becomes an off-beat quarter
+  'x-------x-------': 'n0:8 n8:8',
+  '.---x-------x---': 'r0:4 n4:8 n12:4',
+  '..x-x---.-------': 'r0:2 n2:2 n4:4 r8:8',
+  '...xx-----x-----': 'r0:2 r2:1 n3:1 n4:6 n10:6',
+};
+for (const [p, want] of Object.entries(cases)) {
+  const ev = barEvents(p), got = show(ev);
+  ok(`events ${p}`, got === want && tiles(ev, p.length), got === want ? '' : `got ${got}, want ${want}`);
+}
+// every note starts where an 'x' is, and every 'x' starts a note
+let rnd = 7; const r = () => (rnd = (rnd * 1103515245 + 12345) % 2147483648) / 2147483648;
+let bad = 0;
+for (let t = 0; t < 2000; t++) {
+  const beats = 2 + Math.floor(r() * 6); let s = '';
+  for (let i = 0; i < beats * 4; i++) { const v = r(); s += i === 0 ? (v < 0.6 ? 'x' : '.') : v < 0.3 ? 'x' : v < 0.4 ? '.' : '-'; }
+  const ev = barEvents(s), starts = ev.filter(e => !e.rest).map(e => e.s).join(), want = [...s].map((c, i) => c === 'x' ? i : -1).filter(i => i >= 0).join();
+  if (!tiles(ev, s.length) || starts !== want || ev.some(e => ![1, 2, 3, 4, 6, 8].includes(e.d))) { bad++; if (bad < 4) out.push('  bad: ' + s + ' -> ' + show(ev)); }
+}
+ok('2000 random bars tile exactly, notes at every x, drawable lengths', bad === 0, bad ? `${bad} bad` : '');
+ok('fitPattern pads and trims', JSON.stringify(fitPattern(['x---', 'x---x---x---x---x---'], 3)) === JSON.stringify(['x---.-------', 'x---x---x---']));
+ok('fitPattern default', JSON.stringify(fitPattern(null, 2)) === JSON.stringify(['x---x---']));
+ok('fitPattern bar never starts with hold', fitPattern(['-x--'], 1)[0] === '.x--');
+ok('cellKinds', cellKinds('x--.-x').join() === 'note,hold,hold,rest,gap,note');
+ok('cycle', cycle('x---', 1) === 'xx--' && cycle('xx--', 1) === 'x.--' && cycle('x.--', 1) === 'x---' && cycle('x---', 0) === '.---' && cycle('.---', 0) === 'x---');
+ok('hasNotes', hasNotes(['.---', 'x---']) && !hasNotes(['.---']));
+document.getElementById('out').textContent = out.join('\n');
+console.log('SELFTEST compose ' + (out.every(l => !l.startsWith('FAIL')) ? 'ALL PASS' : 'FAILURES') + '\n' + out.join('\n'));
+</script>

@@ -12,17 +12,20 @@ export function drawSheet(cv, pal, g, vt, o) {
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hc * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); }
   const cx = cv.getContext('2d');
   cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, W, Hc);
+  cv._lay = null;
   if (!g || !g.read || !W) return;
 
   const PL = perLine(W, g.beats), rowH = Hc / 2, mL = 44, mR = 12, barW = (W - mL - mR) / PL;
   const cb = barAt(g, vt), L = Math.floor(Math.max(0, cb) / PL), nb = g.score.length;
   const font = (w, z) => `${w} ${z}px Archivo, system-ui, sans-serif`;
   const slots = g.beats * 4, slotPx = (barW - 26) / slots;
+  const lay = cv._lay = { g, mL, barW, slots, slotPx, rows: [] }; // remembered for sheetHit
 
   for (let r = 0; r < 2; r++) {
     const li = L % 2 === r ? L : L + 1, b0 = li * PL;
     if (b0 >= nb) continue;
     const top = r * rowH, y = Math.round(top + rowH * 0.64), nBars = Math.min(PL, nb - b0);
+    lay.rows.push({ top, h: rowH, b0, nBars });
     const current = li === L && cb >= 0;
 
     // bar backgrounds: the bar being played, and bars without a click
@@ -59,6 +62,15 @@ export function drawSheet(cv, pal, g, vt, o) {
       cx.beginPath(); cx.moveTo(x, top + 22); cx.lineTo(x, top + rowH - 6); cx.stroke();
     }
   }
+}
+
+// Which bar and sixteenth of the music sits under a point (CSS px inside the canvas), as last drawn; null if none.
+export function sheetHit(cv, x, y) {
+  const L = cv._lay; if (!L) return null;
+  const row = L.rows.find(r => y >= r.top && y < r.top + r.h); if (!row) return null;
+  const j = Math.max(0, Math.min(row.nBars - 1, Math.floor((x - L.mL) / L.barW)));
+  const slot = Math.max(0, Math.min(L.slots - 1, Math.floor((x - (L.mL + j * L.barW + 17) + L.slotPx / 2) / L.slotPx))); // nearest notehead
+  return { g: L.g, bar: row.b0 + j, slot };
 }
 
 function drawBar(cx, pal, g, b, x0, y, slotPx, o, font) {

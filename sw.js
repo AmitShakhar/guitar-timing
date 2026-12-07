@@ -1,7 +1,7 @@
 // Offline support: network first (so updates show immediately), falling back to the cached copy.
-const CACHE = 'timing-trainer-v4';
+const CACHE = 'timing-trainer-v5';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/main.js', 'js/dsp.js', 'js/grid.js', 'js/analysis.js', 'js/engine.js',
-  'js/lane.js', 'js/charts.js', 'js/history.js', 'js/sample.js', 'js/export.js', 'js/calib.js', 'js/rhythm.js', 'js/sheet.js', 'js/tap-worklet.js',
+  'js/lane.js', 'js/charts.js', 'js/history.js', 'js/sample.js', 'js/export.js', 'js/calib.js', 'js/rhythm.js', 'js/sheet.js', 'js/compose.js', 'js/tap-worklet.js',
   'icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => { })); });

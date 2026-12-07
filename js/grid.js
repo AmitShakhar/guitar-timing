@@ -7,6 +7,7 @@ export function makeGrid(c) {
   const read = !!c.read;
   const g = {
     read, level: c.level || 2, seed: c.seed || 1, score: [],
+    custom: read && Array.isArray(c.custom) && c.custom.length ? c.custom : null, // music the player wrote; repeats
     beats: c.beats, sub: read ? 4 : c.sub, swing: !read && c.sub % 2 === 0 ? (c.swing || 50) : 50, bpm: c.bpm,
     ramp: c.ramp || { step: 0, every: 4, max: c.bpm }, clickMode: c.clickMode || 'all',
     gapOn: c.gapOn || 2, gapOff: c.gapOff || 2, maxBars: c.bars || Infinity,
@@ -37,7 +38,7 @@ export function extendGrid(g, until) {
     const b = g.builtBars, bpm = barBpm(g, b), dur = 60 / bpm, step = dur / g.sub, aud = barAudible(g, b);
     g.barStart.push(g.tNext); g.barBpm.push(bpm); g.barAud.push(aud);
     if (g.read) {
-      const ev = makeBar(g.beats, g.level, g.seed, b);
+      const ev = g.custom ? g.custom[b % g.custom.length].map(e => ({ s: e.s, d: e.d, rest: !!e.rest })) : makeBar(g.beats, g.level, g.seed, b);
       for (const e of ev) {
         if (e.rest) continue;
         e.k = g.G.length;
@@ -80,6 +81,15 @@ export function truncate(g, bars) {
   g.maxBars = bars; g.builtBars = bars;
   g.tNext = g.barStart[bars - 1] + g.beats * 60 / g.barBpm[bars - 1];
   g.end = g.tNext;
+}
+
+// Move a whole (finished) grid in time, e.g. so a chosen point of the music lands at a chosen moment.
+export function shiftGrid(g, dt) {
+  for (const b of g.beatsList) b.t += dt;
+  for (const p of g.G) p.t += dt;
+  g.barStart = g.barStart.map(t => t + dt);
+  g.m0 += dt; g.tNext += dt;
+  if (g.end !== Infinity) g.end += dt;
 }
 
 export function nearest(G, t) {

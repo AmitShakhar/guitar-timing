@@ -48,6 +48,23 @@ input[type=range]{accent-color:var(--ink);height:44px;margin:0;width:100%}
 .sheethead .mini{margin:0;white-space:nowrap;flex:none}
 .sheetbtns{display:flex;gap:6px;flex:none}
 #hear.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#sheet.seek{cursor:pointer}
+.zoomlbl{min-width:4.6em;text-align:center;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.composer{background:var(--panel);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.comphead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px 16px;flex-wrap:wrap;margin-bottom:8px}
+.comphead .hint{margin:2px 0 0;max-width:70ch}
+.compbars{display:grid;gap:6px;overflow-x:auto;padding-bottom:2px}
+.cbar{display:flex;align-items:center;gap:8px}
+.cnum{width:1.6em;flex:none;text-align:right;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+.ccells{display:flex;gap:8px;flex:none}
+.cbeat{display:flex;gap:2px}
+.cell{width:30px;height:36px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:11px;font-weight:700;color:var(--muted);line-height:1}
+.cell:hover:not(:disabled){border-color:var(--grid)}
+.cell.note{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.cell.hold{background:color-mix(in srgb,var(--ink) 30%,var(--bg));border-color:transparent;color:var(--ink)}
+.cell.rest{background:repeating-linear-gradient(135deg,transparent 0 4px,var(--line) 4px 6px),var(--bg);border-color:var(--grid)}
+.cacts{display:flex;flex:none}
+.cacts .mini{height:32px;padding:0 10px}
 .lane{height:clamp(260px,34vw,360px);background:var(--panel);border-radius:14px;overflow:hidden}
 #lane{cursor:grab;touch-action:pan-y}
 #lane.drag{cursor:grabbing}
@@ -142,6 +159,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:15px;margin-top:14px}
 .calticks i.bad{border-color:var(--late);color:var(--late)}
 .dlgacts{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:20px}
 .dlgacts .go{height:44px;min-width:0;font-size:16px;padding:0 22px}
+@media(max-width:600px){.cell{width:24px;height:34px}.ccells{gap:5px}}
 @media(max-width:600px){.dlg{padding:18px}.calticks{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:900px){.charts{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:860px){.lower{grid-template-columns:minmax(0,1fr)}}

@@ -37,13 +37,22 @@ No guitar handy? Choose *Demo player* under *Listen to*.
   Saved takes keep the music, so they reopen exactly. **▶ Hear it** (or H) plays the written rhythm as plucked notes
   over the click, with the cursor following, so you know how it should sound; on a finished take it plays that take's
   music. *Guide notes* (Click tab) plays the rhythm softly during reading takes, for headphone users.
+  **Click anywhere in the sheet music** to hear it from that note (after a bar of count-in); click again while it
+  plays to jump.
+- **My own rhythm**: choose *Play → My own rhythm* and write the notes first in the step editor under the sheet
+  (one box per sixteenth: click for a note, again for a silence, again to clear; a note lasts until the next box you set).
+  Add, copy and remove bars; the sheet shows it as notation as you write. Then press Start and play it: it is scored
+  like a reading take, repeats to the length you choose, or plays *once through*. It's saved with your settings and
+  with every take.
 - **Click**: every bar, click-gap bars (e.g. 2 on / 2 off) or count-in only to test your inner clock; beep,
   woodblock or hi-hat; volume, accent and subdivision clicks.
 - **Live**: scrolling timeline with your waveform, each note's error as a bar, a beat light, a timing meter,
   timing score, streaks and running stats.
 - **After a take**: a plain-language verdict, a histogram, timing across the take, and breakdowns by beat of the bar,
   by position in the beat ("late on the *and*") and with vs without the click. Listen back with the click,
-  drag or zoom the timeline, download the audio (WAV) or the notes (CSV).
+  drag or zoom the timeline, download the audio (WAV) or the notes (CSV). Zoom runs from 16 bars down to a single
+  beat: use − / +, Ctrl + scroll or a trackpad pinch (zooms around the pointer), a two-finger pinch on touch screens,
+  or double-click the timeline (Shift + double-click zooms out).
 - **Progress**: every take is saved in this browser with a score trend; reopen or delete any of them.
 - **Shortcuts**: Space start/stop · ↑↓ tempo (Shift for 5) · T tap tempo · N new reading music · P listen back · ←→ scroll · +/− zoom.
 
@@ -72,6 +81,10 @@ No guitar handy? Choose *Demo player* under *Listen to*.
 - `#selftest&read=1&level=5&bars=8` plays a rhythm-reading take with the demo player; `#selftest&fake=1&read=1`
   shows a finished reading take instantly (no audio), for checking the notation.
 - `#selftest&loop=0.137` runs auto-sync end to end, feeding the output back in through a 137 ms delay, filters and noise.
+- `test/compose.html` checks the rhythm editor's conversion to notation (fixed cases and 2000 random bars).
+- `#selftest&read=2&bars=-1&pat=x---x-x-xxxx.-x-|x-------x--.x.x.` plays a written rhythm (bars separated by `|`)
+  with the demo player; add `&hear=1&from=2.9` to instead hear it from bar 3, 10th sixteenth;
+  `#selftest&fake=1&read=2&pat=…&zoomtest=1` checks that zooming keeps the moment under the pointer still.
 
 On this machine: every note found, no false notes, median error about 0.02 ms against the demo player's true timing,
 including swing, triplets, speed-trainer and click-gap takes.
@@ -83,6 +96,7 @@ including swing, triplets, speed-trainer and click-gap takes.
 | `index.html`, `css/app.css` | Page and styles (light and dark) |
 | `js/main.js` | App controller: settings, takes, auto-sync, playback, results, history, UI |
 | `js/rhythm.js`, `js/sheet.js` | Rhythm reading: the bar generator and the notation drawing |
+| `js/compose.js` | My own rhythm: step-editor patterns to bar events |
 | `js/calib.js` | Auto-sync: chirp, cross-correlation and the summary of the measurements |
 | `js/engine.js` | Audio context, mic input, click sounds, demo player, recording, background-safe timer |
 | `js/tap-worklet.js` | Audio-thread tap that timestamps input samples |

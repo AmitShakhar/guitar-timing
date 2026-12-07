@@ -1,7 +1,8 @@
 // App controller: settings, takes, calibration, playback, results, history and the UI wiring.
 import { Detector } from './dsp.js';
-import { makeGrid, extendGrid, truncate, nearest, firstAfter, lookAhead, barAt } from './grid.js';
-import { drawSheet, perLine } from './sheet.js';
+import { makeGrid, extendGrid, truncate, nearest, firstAfter, lookAhead, barAt, shiftGrid } from './grid.js';
+import { drawSheet, perLine, sheetHit } from './sheet.js';
+import { fitPattern, patternEvents, hasNotes, cellKinds, cycle, blankBar } from './compose.js';
 import { LEVELS } from './rhythm.js';
 import { analyze, verdict, cls, fmt } from './analysis.js';
 import { Engine } from './engine.js';
@@ -25,6 +26,7 @@ const DEF = {
   read: 0, level: 2, bpm: 90, beats: 4, sub: 2, swing: 50, bars: 0, rampStep: 0, rampEvery: 4, rampMax: 160, tol: 10,
   clickMode: 'all', ciBars: 1, sound: 'beep', vol: 0.8, accent: true, subClick: false, guide: false,
   src: 'mic', style: 'rusher', device: '', channel: 'mix', speaker: false, lat: 0, sync: 0, sens: 6, zoom: 2, tab: 'practice',
+  pattern: null, // "My own rhythm" (read = 2): one string per bar, see compose.js
 };
 const S = { ...DEF };
 try { const old = JSON.parse(localStorage.getItem('timing-trainer.v1') || 'null'); if (old) for (const k of ['bpm', 'beats', 'sub', 'src', 'lat', 'sens']) if (old[k] !== undefined) S[k] = old[k]; } catch (e) { }
@@ -34,7 +36,14 @@ if (selftest) {
   for (const [k, v] of Object.entries(testArgs)) if (k in S) S[k] = isNaN(+v) ? v : +v;
 }
 const save = () => { if (!selftest) try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch (e) { } };
-const ZOOMS = [1, 2, 4, 8, 16];
+// Timeline zoom, in bars on screen: from a quarter of a bar (single notes up close) to 16 bars.
+const ZMIN = 0.25, ZMAX = 16;
+S.zoom = Math.max(ZMIN, Math.min(ZMAX, +S.zoom || 2));
+S.pattern = fitPattern(S.pattern, S.beats);
+if (selftest && testArgs.pat) S.pattern = fitPattern(decodeURIComponent(testArgs.pat).split('|'), S.beats); // #selftest&read=2&pat=x---x-x-|x.x.x---
+const custom = () => S.read === 2;
+// Length of the next take in bars (0 = until Stop). -1 means "once through my rhythm".
+const effBars = () => S.bars < 0 ? (custom() ? S.pattern.length : 0) : S.bars;
 
 /* ---------- state ---------- */
 const eng = new Engine();
@@ -49,7 +58,7 @@ eng.onTick = pump;
 
 const clickOpts = () => ({ sound: S.sound, vol: S.vol, speaker: S.speaker && S.src === 'mic' });
 const parseClick = v => { if (v.startsWith('gap')) { const [, a, b] = v.split('-'); return { mode: 'gap', on: +a, off: +b }; } return { mode: v, on: 2, off: 2 }; };
-const span = tk => Math.max(2.5, S.zoom * tk.grid.beats * 60 / tk.grid.bpm);
+const span = tk => Math.max(0.25, S.zoom * tk.grid.beats * 60 / tk.grid.bpm);
 const liveT = () => eng.ctx.currentTime - eng.outLat() - S.sync / 1000;
 function msg(t, err) { const m = $('#msg'); m.textContent = t; m.classList.toggle('err', !!err); }
 function setStatus(t) { const el = $('#status'); if (el.textContent !== t) el.textContent = t; }
@@ -88,24 +97,25 @@ async function start() {
   if (mode === 'play') stopPlayback();
   if (mode === 'listen') stopListen();
   if (mode !== 'idle') return;
+  if (custom() && !hasNotes(S.pattern)) { msg('Your rhythm has no notes yet. Click the boxes under the sheet music to write some.', true); return; }
   try { await eng.init(); } catch (e) { msg('Could not start audio: ' + e.message, true); return; }
   const sim = S.src === 'sim';
   if (!sim && !(await openMic())) return;
   eng.route({ mic: !sim, speaker: S.speaker });
   const det = new Detector(eng.sr, S.sens);
   const cm = parseClick(S.clickMode);
-  const read = !!S.read;
+  const read = !!S.read, bars = effBars();
   const cfg = {
-    read, level: S.level, seed: nextSeed,
-    bpm: S.bpm, beats: S.beats, sub: read ? 4 : S.sub, swing: !read && S.sub % 2 === 0 ? S.swing : 50, bars: S.bars,
+    read, level: S.level, seed: nextSeed, ...(custom() ? { custom: patternEvents(S.pattern) } : {}),
+    bpm: S.bpm, beats: S.beats, sub: read ? 4 : S.sub, swing: !read && S.sub % 2 === 0 ? S.swing : 50, bars,
     ramp: { step: S.rampStep, every: S.rampEvery, max: S.rampMax }, clickMode: cm.mode, gapOn: cm.on, gapOff: cm.off, ciBars: S.ciBars,
   };
   const grid = makeGrid({ ...cfg, t0: eng.ctx.currentTime + 0.35 });
-  extendGrid(grid, S.bars ? Infinity : grid.m0 + 4 + lookAhead(grid));
-  if (read) { nextSeed = newSeed(); preview = null; sheetPreview = false; }
+  extendGrid(grid, bars ? Infinity : grid.m0 + 4 + lookAhead(grid));
+  if (read) { if (!custom()) nextSeed = newSeed(); preview = null; sheetPreview = false; }
   take = {
     cfg, grid, det, byK: {}, strays: 0, recent: [], live: true, lat: sim ? 0 : S.lat / 1000, sr: eng.sr,
-    sim, style: S.style, src: S.src, truth: {}, cb: 0, cs: 0, sk: 0, gk: 0, simTotal: (S.bars || 16) * S.beats * S.sub,
+    sim, style: S.style, src: S.src, truth: {}, cb: 0, cs: 0, sk: 0, gk: 0, simTotal: (bars || 16) * S.beats * S.sub,
   };
   const tk = take;
   det.onOnset = t => onOnset(tk, t);
@@ -115,7 +125,7 @@ async function start() {
   pump(); eng.startTimer();
   setRunning(); showLast(null); renderStats(analyze(take, 0, S.tol));
   msg(sim ? `The demo player is playing (${$('#style').selectedOptions[0].textContent.toLowerCase()}). Press Stop or Space when you've heard enough.`
-    : read ? 'Recording. Play the rhythm under the red cursor; the other line is what comes next. Press Stop or Space to finish.'
+    : read ? `Recording. Play ${custom() ? 'your rhythm' : 'the rhythm'} under the red cursor; the other line is what comes next. Press Stop or Space to finish.`
       : 'Recording. Play along after the count-in. Press Stop or Space to finish.');
 }
 
@@ -406,7 +416,7 @@ function render(tk, keepScroll) {
       : `${g.barStart.length} bar${g.barStart.length === 1 ? '' : 's'} at ${tk.cfg.bpm}${g.barBpm[g.barBpm.length - 1] !== tk.cfg.bpm ? '–' + g.barBpm[g.barBpm.length - 1] : ''} bpm. Drag the timeline to scroll.`;
   const last = r.hits.slice(-8).map(h => h.off);
   if (last.length) showLast(last[last.length - 1], last); else showLast(null);
-  setRunning();
+  zoomUI(); setRunning();
   if (!keepScroll) setScroll(tk.grid.m0 - 0.15 + 0.7 * span(tk)); // open with bar 1 at the left edge
   else setScroll(scrollT);
 }
@@ -435,7 +445,7 @@ function renderProgress() {
   $('#histTable tbody').innerHTML = L.length ? L.slice().reverse().map(e => {
     const c = e.cfg, d = new Date(e.when);
     const tempo = e.s.bpmEnd && e.s.bpmEnd !== c.bpm ? `${c.bpm}–${e.s.bpmEnd}` : String(c.bpm);
-    const gridTxt = [c.read ? `reading, level ${c.level}` : SUBS[c.sub] || '', !c.read && c.swing > 50 ? `swing ${c.swing}%` : '', clickDesc(c), e.src === 'sim' ? 'demo player' : ''].filter(Boolean).join(', ');
+    const gridTxt = [c.custom ? 'my own rhythm' : c.read ? `reading, level ${c.level}` : SUBS[c.sub] || '', !c.read && c.swing > 50 ? `swing ${c.swing}%` : '', clickDesc(c), e.src === 'sim' ? 'demo player' : ''].filter(Boolean).join(', ');
     return `<tr data-id="${e.id}"><td class="nw">${esc(d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</td><td class="r nw">${tempo} bpm</td><td>${esc(gridTxt)}</td><td class="r nw">${e.s.n} / ${e.s.exp}</td><td class="r nw c-${cls(e.s.mean, S.tol)}">${fmt(e.s.mean)}</td><td class="r nw">±${Math.round(e.s.sd)} ms</td><td class="r"><b>${e.s.score}</b></td><td class="r nw"><button class="mini" data-act="open">Open</button><button class="mini" data-act="del" aria-label="Delete this take">Delete</button></td></tr>`;
   }).join('') : '<tr><td colspan="8" class="empty">No saved takes yet.</td></tr>';
   $('#clearHist').disabled = mode !== 'idle' || !L.length;
@@ -454,11 +464,20 @@ function setScroll(t) {
   $('#scrub').value = hi > lo ? Math.round((scrollT - lo) / (hi - lo) * 1000) : 0;
   dirty = true;
 }
-function zoom(d) {
-  const i = Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(S.zoom) + d));
-  S.zoom = ZOOMS[i] || 2; save(); $('#zoomOut').disabled = i === ZOOMS.length - 1; $('#zoomIn').disabled = i === 0;
-  if (shown && mode === 'idle') setScroll(scrollT);
+// Zoom the timeline by a factor (<1 zooms in). ax: a point on the lane (CSS px) to keep still, e.g. under the mouse.
+function zoom(f, ax) {
+  const z = Math.round(Math.max(ZMIN, Math.min(ZMAX, S.zoom * f)) * 1000) / 1000;
+  if (z === S.zoom) return;
+  const W = cv.clientWidth, still = shown && mode === 'idle' && ax !== undefined && W;
+  const ta = still ? scrollT + (ax - 0.7 * W) * span(shown) / W : 0; // time under the anchor point
+  S.zoom = z; save(); zoomUI();
+  if (shown && mode === 'idle') setScroll(still ? ta - (ax - 0.7 * W) * span(shown) / W : scrollT);
   dirty = true;
+}
+function zoomUI() {
+  const z = S.zoom, beats = shown ? shown.grid.beats : S.beats, n = v => String(+v.toFixed(1));
+  $('#zoomIn').disabled = z <= ZMIN + 1e-9; $('#zoomOut').disabled = z >= ZMAX - 1e-9;
+  $('#zoomLbl').textContent = z >= 1 ? `${n(z)} bar${z === 1 ? '' : 's'}` : `${n(z * beats)} beat${z * beats === 1 ? '' : 's'}`;
 }
 
 /* ---------- UI state ---------- */
@@ -483,9 +502,12 @@ function setRunning() {
 }
 
 function updateRows() {
-  $('#row-level').hidden = !S.read; $('#row-sub').hidden = !!S.read;
+  $('#row-level').hidden = S.read !== 1; $('#row-sub').hidden = !!S.read;
   $('#row-swing').hidden = !!S.read || S.sub % 2 !== 0;
-  $('#newMusic').disabled = mode !== 'idle';
+  $('#newMusic').disabled = mode !== 'idle'; $('#newMusic').hidden = custom();
+  $('#barsOnce').hidden = !custom();
+  $('#composer').hidden = !custom() || mode === 'take';
+  $$('#composer button').forEach(b => b.disabled = mode !== 'idle' || (b.dataset.act === 'del' && S.pattern.length < 2));
   const hear = $('#hear');
   hear.textContent = mode === 'listen' ? '■ Stop' : '▶ Hear it'; hear.classList.toggle('on', mode === 'listen');
   hear.disabled = mode === 'take' || mode === 'cal';
@@ -503,7 +525,7 @@ function syncUI() {
   for (const k of CHECKS) $('#' + k).checked = !!S[k];
   $('#latOut').textContent = S.lat + ' ms';
   $('#syncOut').textContent = (S.sync > 0 ? '+' : '') + S.sync + ' ms';
-  $('#zoomOut').disabled = S.zoom === ZOOMS[ZOOMS.length - 1]; $('#zoomIn').disabled = S.zoom === ZOOMS[0];
+  zoomUI(); renderComposer();
   showTab(); updateRows();
 }
 function showTab() {
@@ -516,9 +538,12 @@ const FIELDS = { read: 1, level: 1, beats: 1, sub: 1, swing: 1, bars: 1, rampSte
 const CHECKS = ['accent', 'subClick', 'guide', 'speaker'];
 
 function onSetting(k) {
+  if (k === 'read' && !custom() && S.bars < 0) { S.bars = 0; save(); $('#bars').value = '0'; }
+  if (k === 'beats') { S.pattern = fitPattern(S.pattern, S.beats); save(); renderComposer(); }
   updateRows();
   if (['read', 'level', 'beats', 'bars'].includes(k)) { preview = null; sheetPreview = true; dirty = true; }
-  if (k === 'read' && S.read) msg('Rhythm reading: endless, randomly written rhythms. Play each note as the red cursor reaches it, on any string or a muted strum. Only the written notes count; playing in a rest counts as an extra note.');
+  if (k === 'read' && S.read === 1) msg('Rhythm reading: endless, randomly written rhythms. Play each note as the red cursor reaches it, on any string or a muted strum. Only the written notes count; playing in a rest counts as an extra note.');
+  if (k === 'read' && custom()) msg('My own rhythm: click the boxes under the sheet music to write the notes (each box is a sixteenth), check it with Hear it, then press Start and play it. It repeats until the length you set.');
   if (k === 'tol' && shown && mode === 'idle') { render(shown, true); renderProgress(); }
   if ((k === 'src' || k === 'speaker') && eng.ctx && mode === 'idle') eng.route({ mic: S.src === 'mic', speaker: S.speaker });
   if (k === 'channel') eng.setChannel(S.channel);
@@ -563,8 +588,8 @@ $('#cal').addEventListener('click', openCal);
 $('#calTop').addEventListener('click', openCal);
 $$('.tabs button').forEach(b => b.addEventListener('click', () => { S.tab = b.dataset.tab; save(); showTab(); }));
 $('#scrub').addEventListener('input', e => { if (!shown) return; const [lo, hi] = scrollRange(shown); scrollT = lo + (hi - lo) * e.target.value / 1000; dirty = true; });
-$('#zoomIn').addEventListener('click', () => zoom(-1));
-$('#zoomOut').addEventListener('click', () => zoom(1));
+$('#zoomIn').addEventListener('click', () => zoom(0.5));
+$('#zoomOut').addEventListener('click', () => zoom(2));
 $('#play').addEventListener('click', () => mode === 'play' ? stopPlayback() : startPlayback());
 $('#wav').addEventListener('click', () => {
   const tk = shown; if (!tk || !tk.rec) return;
@@ -596,10 +621,40 @@ $('#helpBtn').addEventListener('click', () => { const h = $('#help'); h.hidden =
 // drag to scroll the timeline after a take
 const cv = $('#lane');
 let drag = null;
-cv.addEventListener('pointerdown', e => { if (mode !== 'idle' || !shown) return; drag = { x: e.clientX, t: scrollT }; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); });
-cv.addEventListener('pointermove', e => { if (!drag) return; setScroll(drag.t - (e.clientX - drag.x) / (cv.clientWidth / span(shown))); });
-const endDrag = () => { drag = null; cv.classList.remove('drag'); };
+const touches = new Map(); // two fingers on the timeline: pinch to zoom
+const laneX = e => e.clientX - cv.getBoundingClientRect().left;
+const pinchState = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2 - cv.getBoundingClientRect().left }; };
+cv.addEventListener('pointerdown', e => {
+  if (!shown) return;
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size === 2) { drag = null; cv.__pinch = pinchState(); return; }
+  if (mode !== 'idle') return;
+  drag = { x: e.clientX, t: scrollT }; cv.setPointerCapture(e.pointerId); cv.classList.add('drag');
+});
+cv.addEventListener('pointermove', e => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size === 2 && cv.__pinch) {
+    const p = pinchState();
+    if (p.d > 10 && cv.__pinch.d > 10) zoom(cv.__pinch.d / p.d, p.x);
+    cv.__pinch = p; return;
+  }
+  if (!drag) return; setScroll(drag.t - (e.clientX - drag.x) / (cv.clientWidth / span(shown)));
+});
+const endDrag = e => { touches.delete(e.pointerId); if (touches.size < 2) cv.__pinch = null; drag = null; cv.classList.remove('drag'); };
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+// Ctrl + wheel (and trackpad pinch, which arrives as Ctrl + wheel) zooms around the pointer; a sideways wheel scrolls.
+cv.addEventListener('wheel', e => {
+  if (!shown) return;
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    const dy = Math.max(-60, Math.min(60, e.deltaMode === 1 ? e.deltaY * 20 : e.deltaY));
+    zoom(Math.exp(dy * 0.012), laneX(e));
+  } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && mode === 'idle') {
+    e.preventDefault();
+    setScroll(scrollT + e.deltaX / (cv.clientWidth / span(shown)));
+  }
+}, { passive: false });
+cv.addEventListener('dblclick', e => { if (shown) zoom(e.shiftKey ? 2 : 0.5, laneX(e)); });
 
 document.addEventListener('keydown', e => {
   const tag = document.activeElement ? document.activeElement.tagName : '';
@@ -616,8 +671,8 @@ document.addEventListener('keydown', e => {
     case 'n': case 'N': newMusic(); break;
     case 'h': case 'H': if (S.read || (shown && shown.grid.read)) startListen(); break;
     case 'p': case 'P': mode === 'play' ? stopPlayback() : startPlayback(); break;
-    case '+': case '=': zoom(-1); break;
-    case '-': case '_': zoom(1); break;
+    case '+': case '=': zoom(0.5); break;
+    case '-': case '_': zoom(2); break;
   }
 });
 
@@ -632,19 +687,33 @@ function newMusic() {
 $('#newMusic').addEventListener('click', newMusic);
 
 // "Hear it": play the music on the sheet (the preview, or a finished take's music) so you know how it should sound.
-async function startListen() {
-  if (mode === 'listen') { stopListen(); return; }
+// from = {bar, slot}: start at that bar and sixteenth (snapped to the note or rest there), after a bar of count-in.
+async function startListen(from) {
+  const rev0 = mode === 'listen' && lis ? lis.rev : null;
+  if (mode === 'listen') { stopListen(); if (!from) return; }
   if (mode === 'play') stopPlayback();
   if (mode !== 'idle') return;
   try { await eng.init(); } catch (e) { msg('Could not start audio: ' + e.message, true); return; }
-  const rev = shown && shown.grid.read && !sheetPreview;
-  const c = rev ? shown.cfg : { read: true, level: S.level, seed: nextSeed, bpm: S.bpm, beats: S.beats, sub: 4, swing: 50, ramp: { step: S.rampStep, every: S.rampEvery, max: S.rampMax } };
-  const bars = rev ? shown.grid.barStart.length : S.bars || 2 * perLine(sheetCv.clientWidth, S.beats);
-  const g = makeGrid({ ...c, bars, clickMode: 'all', ciBars: 1, t0: eng.ctx.currentTime + 0.25 });
+  const rev = rev0 !== null ? rev0 : !!(shown && shown.grid.read && !sheetPreview);
+  if (!rev && custom() && !hasNotes(S.pattern)) { msg('Your rhythm has no notes yet. Click the boxes under the sheet music to write some.', true); return; }
+  const c = rev ? shown.cfg : { read: true, level: S.level, seed: nextSeed, ...(custom() ? { custom: patternEvents(S.pattern) } : {}), bpm: S.bpm, beats: S.beats, sub: 4, swing: 50, ramp: { step: S.rampStep, every: S.rampEvery, max: S.rampMax } };
+  const bars = rev ? shown.grid.barStart.length : effBars() || 2 * perLine(sheetCv.clientWidth, S.beats);
+  const g = makeGrid({ ...c, bars, clickMode: 'all', ciBars: 1, t0: 0 });
   extendGrid(g, Infinity);
-  lis = { g, cb: 0, ck: 0 }; mode = 'listen';
+  // Where to start, and a bar of clicks before it; then move the whole grid so the count-in begins right away.
+  let tS = g.m0, bar = 0;
+  if (from) {
+    bar = Math.max(0, Math.min(g.barStart.length - 1, from.bar));
+    const step = 60 / g.barBpm[bar] / 4, ev = g.score[bar].find(e => from.slot >= e.s && from.slot < e.s + e.d);
+    tS = g.barStart[bar] + (ev ? ev.s : from.slot) * step;
+  }
+  const ci = tS - g.beats * 60 / g.barBpm[bar], now = eng.ctx.currentTime + 0.25;
+  shiftGrid(g, now - ci); tS += now - ci;
+  lis = { g, rev, tS, bar, cb: firstAfter(g.beatsList, now - 1e-6), ck: firstAfter(g.G, tS - 1e-6) };
+  mode = 'listen';
+  if (selftest) console.log('SELFTEST hearfrom ' + JSON.stringify({ bar, slot: from ? from.slot : 0, countInBeats: g.beatsList.filter(b => b.t >= now - 1e-6 && b.t < tS - 1e-6).length, firstNoteAfterTs: g.G[lis.ck] ? +(g.G[lis.ck].t - tS).toFixed(4) : null, firstNoteBar: g.G[lis.ck] ? g.G[lis.ck].bar : null, notesLeft: g.G.length - lis.ck }));
   pump(); eng.startTimer(); setRunning();
-  msg(`Playing the written rhythm${rev ? ' of this take' : ''} at ${c.bpm} bpm after a bar of count-in. Press Hear it again to stop.`);
+  msg(`Playing the written rhythm${rev ? ' of this take' : ''} at ${c.bpm} bpm${from ? ` from bar ${bar + 1}` : ''} after a bar of count-in. Click anywhere in the music to jump there; press Hear it to stop.`);
 }
 function stopListen() {
   if (!lis) return;
@@ -652,21 +721,80 @@ function stopListen() {
   eng.stopTimer(); eng.stopAll();
   lis = null; mode = 'idle'; setRunning(); dirty = true;
 }
-$('#hear').addEventListener('click', startListen);
+$('#hear').addEventListener('click', () => startListen());
+// Click the music to hear it from there (or, while it plays, to jump there).
+sheetCv.addEventListener('click', e => {
+  if (mode !== 'idle' && mode !== 'listen') return;
+  const r = sheetCv.getBoundingClientRect(), hit = sheetHit(sheetCv, e.clientX - r.left, e.clientY - r.top);
+  if (hit) startListen({ bar: hit.bar, slot: hit.slot });
+});
+sheetCv.addEventListener('pointermove', () => sheetCv.classList.toggle('seek', mode === 'idle' || mode === 'listen'));
 function previewGrid() { // the first bars of the next take's music, shown before Start
   if (!preview) {
-    preview = makeGrid({ bpm: S.bpm, beats: S.beats, sub: 4, read: true, level: S.level, seed: nextSeed, bars: S.bars, ciBars: 1, t0: 0 });
-    extendGrid(preview, S.bars ? Infinity : preview.m0 + 8.5 * S.beats * 60 / S.bpm);
+    const bars = effBars();
+    preview = makeGrid({ bpm: S.bpm, beats: S.beats, sub: 4, read: true, level: S.level, seed: nextSeed, ...(custom() ? { custom: patternEvents(S.pattern) } : {}), bars, ciBars: 1, t0: 0 });
+    extendGrid(preview, bars ? Infinity : preview.m0 + 8.5 * S.beats * 60 / S.bpm);
   }
   return preview;
 }
+
+/* ---------- "My own rhythm": the step editor under the sheet ---------- */
+const ORD = ['1st', '2nd', '3rd', '4th'];
+function renderComposer() {
+  const box = $('#compBars'); if (!box) return;
+  const beats = S.beats, busy = mode !== 'idle';
+  box.innerHTML = S.pattern.map((str, b) => {
+    const kinds = cellKinds(str);
+    let cells = '';
+    for (let bt = 0; bt < beats; bt++) {
+      cells += '<span class="cbeat">';
+      for (let s = 0; s < 4; s++) {
+        const i = bt * 4 + s, k = kinds[i];
+        const what = k === 'note' ? 'note starts' : k === 'hold' ? 'note held' : k === 'rest' ? 'silence starts' : 'silent';
+        cells += `<button class="cell ${k}" data-b="${b}" data-i="${i}" aria-label="Bar ${b + 1}, beat ${bt + 1}, ${ORD[s]} sixteenth: ${what}"${busy ? ' disabled' : ''}>${s === 0 ? bt + 1 : ''}</button>`;
+      }
+      cells += '</span>';
+    }
+    return `<div class="cbar"><span class="cnum">${b + 1}</span><div class="ccells">${cells}</div>` +
+      `<span class="cacts"><button class="mini" data-act="dup" data-b="${b}" aria-label="Copy bar ${b + 1}"${busy ? ' disabled' : ''}>Copy</button>` +
+      `<button class="mini" data-act="del" data-b="${b}" aria-label="Remove bar ${b + 1}"${busy || S.pattern.length < 2 ? ' disabled' : ''}>✕</button></span></div>`;
+  }).join('');
+}
+function setPattern(p) {
+  S.pattern = fitPattern(p, S.beats); save();
+  preview = null; sheetPreview = true; dirty = true;
+  renderComposer();
+}
+$('#compBars').addEventListener('click', e => {
+  const btn = e.target.closest('button'); if (!btn || mode !== 'idle') return;
+  const b = +btn.dataset.b, p = S.pattern.slice();
+  if (btn.classList.contains('cell')) {
+    const i = +btn.dataset.i;
+    p[b] = cycle(p[b], i);
+    setPattern(p);
+    const again = $(`#compBars .cell[data-b="${b}"][data-i="${i}"]`); if (again) again.focus();
+  } else if (btn.dataset.act === 'dup') { p.splice(b + 1, 0, p[b]); setPattern(p); }
+  else if (btn.dataset.act === 'del' && p.length > 1) { p.splice(b, 1); setPattern(p); }
+});
+$('#addBar').addEventListener('click', () => { if (mode === 'idle' && S.pattern.length < 32) setPattern([...S.pattern, blankBar(S.beats)]); });
+let clearPatArmed = 0;
+$('#clearPat').addEventListener('click', () => {
+  if (mode !== 'idle') return;
+  if (Date.now() - clearPatArmed > 4000) { clearPatArmed = Date.now(); $('#clearPat').textContent = 'Click again to clear'; setTimeout(() => $('#clearPat').textContent = 'Clear', 4000); return; }
+  clearPatArmed = 0; $('#clearPat').textContent = 'Clear'; setPattern([blankBar(S.beats)]);
+});
 function sheetFrame(vt) { // draws the sheet for whatever is happening; hides it when there's no music to read
   let g = null, tk = null, cursor = true, info = '';
   if (mode === 'take' && take) { tk = take; g = take.grid; info = `Level ${g.level} · play the line with the red cursor; the other line is coming next`; }
   else if (mode === 'play' && pb) { tk = pb.tk; g = tk.grid; info = 'Listening back'; }
-  else if (mode === 'listen' && lis) { g = lis.g; info = 'This is how the written rhythm sounds'; }
-  else if (shown && shown.grid.read && !sheetPreview) { tk = shown; g = tk.grid; info = 'Your take: blue early, green on time, orange late, grey missed'; }
-  else if (S.read) { g = previewGrid(); cursor = false; vt = -1; info = `Level ${S.level} · ${LEVELS[S.level]} · the music after the count-in. It never ends: new bars keep coming.`; }
+  else if (mode === 'listen' && lis) { g = lis.g; info = 'This is how the written rhythm sounds · click anywhere to jump there'; }
+  else if (shown && shown.grid.read && !sheetPreview) { tk = shown; g = tk.grid; info = 'Your take: blue early, green on time, orange late, grey missed · click the music to hear it from there'; }
+  else if (custom()) {
+    g = previewGrid(); cursor = false; vt = -1;
+    const n = S.pattern.length, b = effBars();
+    info = `My own rhythm · ${n} bar${n === 1 ? '' : 's'}, ${b === n ? 'played once' : b ? `repeated over ${b} bars` : 'repeating until you press Stop'} · click the music to hear it from there`;
+  }
+  else if (S.read) { g = previewGrid(); cursor = false; vt = -1; info = `Level ${S.level} · ${LEVELS[S.level]} · the music after the count-in. It never ends: new bars keep coming. Click it to hear it from there.`; }
   const on = !!(g && g.read);
   if (on !== sheetOn) { sheetOn = on; $('#sheetWrap').hidden = !on; dirty = true; }
   if (!on) return;
@@ -709,7 +837,7 @@ function loop() {
     const g = lis.g, vt = liveT();
     if (vt > g.end + 0.3) { stopListen(); return; }
     const b = barAt(g, vt);
-    setStatus(b < 0 ? 'Count-in' : `Hearing bar ${b + 1} of ${g.barStart.length}`);
+    setStatus(b < 0 || vt < lis.tS - 0.01 ? 'Count-in' : `Hearing bar ${b + 1} of ${g.barStart.length}`);
     sheetFrame(vt);
   } else if (dirty) {
     dirty = false; $('#count').textContent = '';
@@ -756,13 +884,24 @@ if (selftest && testArgs.loop) setTimeout(async () => { // #selftest&loop=0.137 
   await openCal(); runCal();
 }, 300);
 else if (selftest && testArgs.fake) { // #selftest&fake=1&read=1 : show a finished reading take made up by the demo player, no audio
-  const cfg = { read: true, level: S.level, seed: nextSeed, bpm: S.bpm, beats: S.beats, sub: 4, swing: 50, bars: S.bars || 8, ramp: { step: 0, every: 4, max: S.bpm }, clickMode: 'all', ciBars: 1 };
+  const cfg = { read: true, level: S.level, seed: nextSeed, ...(custom() ? { custom: patternEvents(S.pattern) } : {}), bpm: S.bpm, beats: S.beats, sub: 4, swing: 50, bars: effBars() || 8, ramp: { step: 0, every: 4, max: S.bpm }, clickMode: 'all', ciBars: 1 };
   const grid = makeGrid({ ...cfg, t0: 0.5 }); extendGrid(grid, Infinity);
   const tk = { cfg, grid, byK: {}, strays: 0, recent: [], live: false, lat: 0, sr: 48000, src: 'sim', style: 'rusher', truth: {} };
   grid.G.forEach((p, k) => { const off = human(p, k, grid.G.length, 'rusher', Math.random); if (off !== null) tk.byK[k] = { k, t: p.t + off / 1000, off }; });
   tk.stopT = grid.end; render(tk);
+  console.log('SELFTEST fake ' + JSON.stringify({ bars: grid.barStart.length, notes: grid.G.length, score: grid.score.slice(0, 2).map(ev => ev.map(e => (e.rest ? 'r' : 'n') + e.d).join(' ')) }));
+  if (testArgs.zoomtest) { // zoom in and out around a point: the moment under it must not move
+    const W = cv.clientWidth, ax = W * 0.3, at = () => scrollT + (ax - 0.7 * W) * span(shown) / W;
+    setScroll(scrollT + 2); const before = at(), z0 = S.zoom, res = [];
+    for (const f of [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 4, 1.37]) { zoom(f, ax); res.push([S.zoom, +(at() - before).toFixed(5), $('#zoomLbl').textContent]); }
+    console.log('SELFTEST zoom ' + JSON.stringify({ z0, W, res, inDisabled: $('#zoomIn').disabled }));
+  }
 }
-else if (selftest && testArgs.hear) setTimeout(() => { console.log('SELFTEST hear starting'); startListen(); }, 300); // #selftest&read=1&hear=1
+else if (selftest && testArgs.hear) setTimeout(() => { // #selftest&read=1&hear=1 (&from=3.6 : from bar 4, 7th sixteenth)
+  console.log('SELFTEST hear starting');
+  const [fb, fs] = String(testArgs.from || '').split('.');
+  startListen(testArgs.from ? { bar: +fb, slot: +(fs || 0) } : undefined);
+}, 300);
 else if (selftest && !testArgs.nostart) setTimeout(() => {
   console.log('SELFTEST starting ' + JSON.stringify(testArgs)); start();
   if (testArgs.stop) setTimeout(() => { console.log('SELFTEST pressing stop'); finish(); }, +testArgs.stop * 1000);

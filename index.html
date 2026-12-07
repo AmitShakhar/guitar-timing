@@ -26,7 +26,7 @@
   </nav>
 </div>
 <div id="help" class="in help" hidden>
-  <kbd>Space</kbd> start or stop &nbsp;·&nbsp; <kbd>↑</kbd> <kbd>↓</kbd> tempo (hold <kbd>Shift</kbd> for 5) &nbsp;·&nbsp; <kbd>T</kbd> tap tempo &nbsp;·&nbsp; <kbd>N</kbd> new reading music &nbsp;·&nbsp; <kbd>H</kbd> hear the written rhythm &nbsp;·&nbsp; <kbd>P</kbd> listen back &nbsp;·&nbsp; <kbd>←</kbd> <kbd>→</kbd> scroll the take &nbsp;·&nbsp; <kbd>+</kbd> <kbd>−</kbd> zoom
+  <kbd>Space</kbd> start or stop &nbsp;·&nbsp; <kbd>↑</kbd> <kbd>↓</kbd> tempo (hold <kbd>Shift</kbd> for 5) &nbsp;·&nbsp; <kbd>T</kbd> tap tempo &nbsp;·&nbsp; <kbd>N</kbd> new reading music &nbsp;·&nbsp; <kbd>H</kbd> hear the written rhythm &nbsp;·&nbsp; <kbd>P</kbd> listen back &nbsp;·&nbsp; <kbd>←</kbd> <kbd>→</kbd> scroll the take &nbsp;·&nbsp; <kbd>+</kbd> <kbd>−</kbd> zoom (or <kbd>Ctrl</kbd> + scroll, pinch, double-click the timeline) &nbsp;·&nbsp; click the sheet music to hear it from that note
 </div>
 </header>
 
@@ -45,11 +45,19 @@
 
   <div id="sheetWrap" hidden>
     <div class="sheethead"><span id="sheetInfo"></span><span class="sheetbtns"><button id="hear" class="mini">▶ Hear it</button><button id="newMusic" class="mini">New music</button></span></div>
-    <div class="fig sheet"><canvas id="sheet" aria-label="The rhythm to play, as sheet music"></canvas></div>
+    <div class="fig sheet"><canvas id="sheet" aria-label="The rhythm to play, as sheet music. Click a note to hear the music from there."></canvas></div>
+    <div id="composer" class="composer" hidden>
+      <div class="comphead">
+        <div><b>Write your rhythm</b><p class="hint">Each box is a sixteenth note. Click a box to start a note there; click again to start a silence; once more to clear it. A note lasts until the next box you've set.</p></div>
+        <span class="sheetbtns"><button id="addBar" class="mini">+ Bar</button><button id="clearPat" class="mini">Clear</button></span>
+      </div>
+      <div id="compBars" class="compbars"></div>
+    </div>
   </div>
   <div class="fig lane" id="laneBox"><canvas id="lane" aria-label="Timeline of your notes against the beat grid"></canvas><div id="count" class="count"></div></div>
   <div id="scrubrow" class="scrubrow">
     <button id="zoomOut" class="sq" aria-label="Zoom out">−</button>
+    <output id="zoomLbl" class="zoomlbl" title="Shown on screen. Ctrl + scroll, pinch or double-click the timeline to zoom there."></output>
     <button id="zoomIn" class="sq" aria-label="Zoom in">+</button>
     <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scroll through the take">
     <span id="laneNote"></span>
@@ -71,12 +79,12 @@
       </div>
 
       <div class="tabp" data-p="practice" role="tabpanel">
-        <div class="row"><label for="read">Play</label><select id="read"><option value="0">Every note of the grid</option><option value="1">Rhythm reading (endless sheet music)</option></select></div>
+        <div class="row"><label for="read">Play</label><select id="read"><option value="0">Every note of the grid</option><option value="1">Rhythm reading (endless sheet music)</option><option value="2">My own rhythm (write the notes first)</option></select></div>
         <div class="row" id="row-level"><label for="level">Reading level</label><select id="level"><option value="1">1 · Quarters and halves</option><option value="2">2 · Add eighths</option><option value="3">3 · Add rests and dotted notes</option><option value="4">4 · Add sixteenths</option><option value="5">5 · Syncopation</option></select></div>
         <div class="row"><label for="beats">Beats per bar</label><select id="beats"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></div>
         <div class="row" id="row-sub"><label for="sub">Grid</label><select id="sub"><option value="1">Quarter notes</option><option value="2">Eighth notes</option><option value="3">Eighth-note triplets</option><option value="4">Sixteenth notes</option></select></div>
         <div class="row" id="row-swing"><label for="swing">Swing</label><div class="rng"><input id="swing" type="range" min="50" max="75" step="1"><output id="swingOut"></output></div></div>
-        <div class="row"><label for="bars">Length</label><select id="bars"><option value="0">Until I press Stop</option><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option><option value="32">32 bars</option><option value="64">64 bars</option></select></div>
+        <div class="row"><label for="bars">Length</label><select id="bars"><option value="0">Until I press Stop</option><option value="-1" id="barsOnce">Once through my rhythm</option><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option><option value="32">32 bars</option><option value="64">64 bars</option></select></div>
         <div class="row"><label for="rampStep">Speed trainer</label><select id="rampStep"><option value="0">Off</option><option value="1">Add 1 bpm</option><option value="2">Add 2 bpm</option><option value="5">Add 5 bpm</option><option value="10">Add 10 bpm</option></select></div>
         <div class="row" id="row-rampEvery"><label for="rampEvery">Every</label><select id="rampEvery"><option value="1">bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select></div>
         <div class="row" id="row-rampMax"><label for="rampMax">Up to</label><div class="rng"><input id="rampMax" type="number" min="40" max="300" step="1" inputmode="numeric"><span>bpm</span></div></div>
