@@ -26,6 +26,12 @@ for the browser to allow the microphone. In Chrome/Edge you can install it as an
 
 No guitar handy? Choose *Demo player* under *Listen to*.
 
+## Phone app
+
+The same app is packaged for Android (and iOS) with Capacitor: see [`mobile/README.md`](mobile/README.md) to build it
+(in the cloud or locally), and [`docs/PUBLISHING.md`](docs/PUBLISHING.md) for the Google Play checklist,
+Israeli advertising rules and similar apps. The privacy policy is [`privacy.html`](privacy.html).
+
 ## Features
 
 - **Practice**: any time signature from 2 to 7, quarter/eighth/triplet/sixteenth grid, swing, open-ended or fixed-length

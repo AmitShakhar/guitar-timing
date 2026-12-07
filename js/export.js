@@ -21,7 +21,18 @@ export function csvText(tk) {
   return rows.join('\n');
 }
 
+// In the phone app (Capacitor) a download link does nothing: write the file to the app's cache and open the
+// system share sheet instead, so it can be saved to Files or Drive, or sent on. Elsewhere, a normal download.
+const native = () => { const C = window.Capacitor; return !!(C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.Filesystem && C.Plugins.Share); };
+async function shareNative(blob, name) {
+  const { Filesystem, Share } = window.Capacitor.Plugins;
+  const data = await new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = bad; r.readAsDataURL(blob); });
+  const res = await Filesystem.writeFile({ path: name, data, directory: 'CACHE' });
+  await Share.share({ title: name, files: [res.uri] });
+}
+
 export function download(blob, name) {
+  if (native()) return shareNative(blob, name).catch(e => console.log('share failed: ' + (e && e.message || e)));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();

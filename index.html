@@ -2,15 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Guitar Timing Trainer</title>
 <meta name="description" content="Play guitar along to a metronome and see, note by note, how far ahead of or behind the beat you are.">
 <meta name="theme-color" content="#17151c">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -143,7 +142,7 @@
 
 <footer class="band foot"><div class="in">
   <p>How it works: clicks are scheduled on the Web Audio clock, and an AudioWorklet stamps every input sample with that same clock. Spectral-flux onset detection finds each pick attack, refines it to the exact sample, subtracts your calibrated latency, and matches it to the nearest grid point. The timing score gives each expected note up to 1 point, falling to 0 at 40 ms off; missed notes score 0.</p>
-  <p>Your audio never leaves this computer. Settings and saved takes live in this browser.</p>
+  <p>Your audio never leaves this device. Settings and saved takes live only on this device. <a href="privacy.html">Privacy policy</a></p>
 </div></footer>
 
 <dialog id="calDlg" class="dlg" aria-labelledby="calTitle">

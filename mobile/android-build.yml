@@ -1,0 +1,78 @@
+# To turn this on, move it to .github/workflows/android.yml (see mobile/README.md).
+# Builds the Android app in the cloud, so no Android SDK is needed locally.
+# Every run produces a debug APK (install it on a phone to test). If the four ANDROID_* secrets are set
+# (see mobile/README.md), it also produces a signed release bundle (.aab) for Google Play.
+name: Android build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'feature/**']
+    paths: ['index.html', 'privacy.html', 'css/**', 'js/**', 'fonts/**', 'assets/**', 'mobile/**', 'package.json', 'capacitor.config.json', '.github/workflows/android.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: android-actions/setup-android@v3
+
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Create the Android project
+        run: |
+          npm run build
+          npx cap add android
+          npm run assets -- --android
+          node mobile/patch-android.mjs
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Check the APK
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT" dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion|uses-permission|application-label:"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timing-trainer-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Build signed release bundle (only when signing secrets are set)
+        if: ${{ env.HAS_KEY == 'true' }}
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          echo "$KS_B64" | base64 -d > release.jks
+          ./gradlew --no-daemon bundleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/release.jks" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+          rm release.jks
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('android/app/build/outputs/bundle/release/*.aab') != '' }}
+        with:
+          name: timing-trainer-release-aab
+          path: android/app/build/outputs/bundle/release/*.aab

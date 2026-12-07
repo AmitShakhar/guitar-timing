@@ -80,7 +80,7 @@ async function openMic() {
   return true;
 }
 function micFail(e) {
-  msg(e && e.name === 'NotAllowedError' ? 'Microphone permission was refused. Allow it from the address bar, or choose the demo player.' : 'Could not open the microphone: ' + (e && e.message || e), true);
+  msg(e && e.name === 'NotAllowedError' ? `Microphone permission was refused. Allow it ${window.Capacitor ? 'in your phone\'s Settings → Apps → Timing trainer → Permissions' : 'from the address bar'}, or choose the demo player.` : 'Could not open the microphone: ' + (e && e.message || e), true);
   return false;
 }
 async function refreshDevices() {
@@ -878,7 +878,18 @@ msg(window.isSecureContext ? (S.lat ? 'Wear wired headphones so the mic hears yo
   : 'Open this page from http://localhost (run start.bat) so the browser allows the microphone. The demo player works anywhere.', !window.isSecureContext);
 if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) refreshDevices();
 requestAnimationFrame(loop);
-if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !selftest) navigator.serviceWorker.register('sw.js').catch(() => { });
+// Offline support for the website; the phone app already has every file inside it.
+const isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !selftest && !isNative) navigator.serviceWorker.register('sw.js').catch(() => { });
+
+// Keep the screen on while recording, listening back or hearing the music (phones dim mid-take otherwise).
+let wake = null;
+setInterval(() => {
+  const want = mode === 'take' || mode === 'play' || mode === 'listen';
+  if (!navigator.wakeLock || document.hidden) return;
+  if (want && !wake) { wake = 'pending'; navigator.wakeLock.request('screen').then(l => { wake = l; l.addEventListener('release', () => { if (wake === l) wake = null; }); }).catch(() => { wake = null; }); }
+  else if (!want && wake && wake !== 'pending') { wake.release().catch(() => { }); wake = null; }
+}, 1000);
 if (selftest && testArgs.loop) setTimeout(async () => { // #selftest&loop=0.137 : auto-sync through a simulated 137 ms round trip
   console.log('SELFTEST auto-sync, true delay ' + testArgs.loop);
   await openCal(); runCal();

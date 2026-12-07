@@ -1,0 +1,15 @@
+{
+  "appId": "io.github.amitshakhar.guitartiming",
+  "appName": "Timing Trainer",
+  "webDir": "www",
+  "backgroundColor": "#111015",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

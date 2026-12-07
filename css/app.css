@@ -4,6 +4,7 @@
    COLOUR white / near-black ink; blue = early, vermilion = late, green = inside your target window
    TYPE Archivo 800 + Archivo
    LAYOUT transport bar, full-width timeline, meter+stats beside tabbed settings, then results and progress; phone stacks */
+@font-face{font-family:Archivo;font-style:normal;font-weight:100 900;font-display:swap;src:url(../fonts/archivo-latin.woff2) format('woff2')}
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#111015);--ink:light-dark(#17151c,#f2f0f6);--muted:light-dark(#5f5c69,#a7a3b2);--panel:light-dark(#f4f3f7,#1b1a21);--line:light-dark(#dedce5,#2e2c37);--grid:light-dark(#8f8c9b,#6d6a79);--wave:light-dark(#c9c6d4,#46434f);--band:light-dark(#e3f4ec,#15291f);--silent:light-dark(#e9e6f0,#24222c);--early:light-dark(#2459d6,#78a2ff);--late:light-dark(#d9481f,#ff7d52);--ok:light-dark(#0c8c60,#3fd19b)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -12,7 +13,10 @@ html,body{margin:0}
 html{scroll-padding-top:16px}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
 [hidden]{display:none!important}
-.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px,env(safe-area-inset-right)) clamp(20px,3vw,40px) max(4vw,16px,env(safe-area-inset-left))}
+.top{padding-top:max(clamp(20px,3vw,40px),env(safe-area-inset-top))}
+.foot{padding-bottom:max(clamp(20px,3vw,40px),env(safe-area-inset-bottom))}
+.foot a{color:inherit}
 .in{max-width:1240px;margin:0 auto}
 .top{padding-bottom:6px}
 .main{padding-top:12px}
@@ -159,7 +163,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:15px;margin-top:14px}
 .calticks i.bad{border-color:var(--late);color:var(--late)}
 .dlgacts{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:20px}
 .dlgacts .go{height:44px;min-width:0;font-size:16px;padding:0 22px}
-@media(max-width:600px){.cell{width:24px;height:34px}.ccells{gap:5px}}
+@media(max-width:600px){.cell{width:24px;height:34px}.cbar{flex-wrap:wrap;align-items:flex-start;padding-bottom:6px;border-bottom:1px solid var(--line)}.ccells{gap:6px;flex:1 1 calc(100% - 2.6em);flex-wrap:wrap}.cacts{margin-left:2.2em}}
 @media(max-width:600px){.dlg{padding:18px}.calticks{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:900px){.charts{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:860px){.lower{grid-template-columns:minmax(0,1fr)}}

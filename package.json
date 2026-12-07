@@ -1,0 +1,25 @@
+{
+  "name": "guitar-timing",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Guitar Timing Trainer: the web app, packaged for Android and iOS with Capacitor.",
+  "type": "module",
+  "scripts": {
+    "build": "node mobile/build-www.mjs",
+    "assets": "capacitor-assets generate --iconBackgroundColor \"#17151c\" --iconBackgroundColorDark \"#17151c\" --splashBackgroundColor \"#111015\" --splashBackgroundColorDark \"#111015\"",
+    "android:init": "npm run build && cap add android && npm run assets -- --android && node mobile/patch-android.mjs && cap sync android",
+    "android:open": "npm run build && cap sync android && cap open android",
+    "ios:init": "npm run build && cap add ios && npm run assets -- --ios && node mobile/patch-ios.mjs && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/filesystem": "^8.0.0",
+    "@capacitor/ios": "^8.0.0",
+    "@capacitor/share": "^8.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^8.0.0"
+  }
+}
