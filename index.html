@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guitar Timing Trainer</title>
+<meta name="description" content="Play guitar along to a metronome and see, note by note, how far ahead of or behind the beat you are.">
+<meta name="theme-color" content="#17151c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="band top"><div class="in head">
+  <div>
+    <h1>Timing trainer</h1>
+    <p class="lede">Play along to the click. Every note is placed against the beat: blue if you're early, orange if you're late, green inside your target window.</p>
+  </div>
+  <nav class="jump" aria-label="Sections">
+    <a href="#results">Results</a><a href="#progress">Progress</a>
+    <button id="calTop" class="ghost">Auto-sync</button>
+    <button id="helpBtn" class="ghost" aria-expanded="false" aria-controls="help">Shortcuts</button>
+  </nav>
+</div>
+<div id="help" class="in help" hidden>
+  <kbd>Space</kbd> start or stop &nbsp;·&nbsp; <kbd>↑</kbd> <kbd>↓</kbd> tempo (hold <kbd>Shift</kbd> for 5) &nbsp;·&nbsp; <kbd>T</kbd> tap tempo &nbsp;·&nbsp; <kbd>N</kbd> new reading music &nbsp;·&nbsp; <kbd>H</kbd> hear the written rhythm &nbsp;·&nbsp; <kbd>P</kbd> listen back &nbsp;·&nbsp; <kbd>←</kbd> <kbd>→</kbd> scroll the take &nbsp;·&nbsp; <kbd>+</kbd> <kbd>−</kbd> zoom
+</div>
+</header>
+
+<main class="band main"><div class="in">
+  <div class="transport">
+    <button id="go" class="go">Start</button>
+    <div class="tempo">
+      <button id="bpmDn" class="sq" aria-label="Slower">−</button>
+      <div class="bpm"><output id="bpmOut">90</output><span>bpm</span></div>
+      <button id="bpmUp" class="sq" aria-label="Faster">+</button>
+      <input id="bpm" type="range" min="30" max="260" step="1" aria-label="Tempo">
+      <button id="tap" class="ghost">Tap tempo</button>
+    </div>
+    <div id="status" class="status" aria-live="polite">Ready</div>
+  </div>
+
+  <div id="sheetWrap" hidden>
+    <div class="sheethead"><span id="sheetInfo"></span><span class="sheetbtns"><button id="hear" class="mini">▶ Hear it</button><button id="newMusic" class="mini">New music</button></span></div>
+    <div class="fig sheet"><canvas id="sheet" aria-label="The rhythm to play, as sheet music"></canvas></div>
+  </div>
+  <div class="fig lane" id="laneBox"><canvas id="lane" aria-label="Timeline of your notes against the beat grid"></canvas><div id="count" class="count"></div></div>
+  <div id="scrubrow" class="scrubrow">
+    <button id="zoomOut" class="sq" aria-label="Zoom out">−</button>
+    <button id="zoomIn" class="sq" aria-label="Zoom in">+</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scroll through the take">
+    <span id="laneNote"></span>
+  </div>
+
+  <div class="lower">
+    <section class="panel" aria-label="Live timing">
+      <div class="readout"><span id="lastVal">—</span><span id="lastLbl">last note</span></div>
+      <div class="meter" id="meter"><div class="zone"></div><div class="mid"></div><div id="dots"></div></div>
+      <div class="scale"><span>50 ms early</span><span>on the beat</span><span>50 ms late</span></div>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="panel setup" aria-label="Settings">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="practice">Practice</button>
+        <button role="tab" data-tab="click">Click</button>
+        <button role="tab" data-tab="input">Input</button>
+      </div>
+
+      <div class="tabp" data-p="practice" role="tabpanel">
+        <div class="row"><label for="read">Play</label><select id="read"><option value="0">Every note of the grid</option><option value="1">Rhythm reading (endless sheet music)</option></select></div>
+        <div class="row" id="row-level"><label for="level">Reading level</label><select id="level"><option value="1">1 · Quarters and halves</option><option value="2">2 · Add eighths</option><option value="3">3 · Add rests and dotted notes</option><option value="4">4 · Add sixteenths</option><option value="5">5 · Syncopation</option></select></div>
+        <div class="row"><label for="beats">Beats per bar</label><select id="beats"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></div>
+        <div class="row" id="row-sub"><label for="sub">Grid</label><select id="sub"><option value="1">Quarter notes</option><option value="2">Eighth notes</option><option value="3">Eighth-note triplets</option><option value="4">Sixteenth notes</option></select></div>
+        <div class="row" id="row-swing"><label for="swing">Swing</label><div class="rng"><input id="swing" type="range" min="50" max="75" step="1"><output id="swingOut"></output></div></div>
+        <div class="row"><label for="bars">Length</label><select id="bars"><option value="0">Until I press Stop</option><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option><option value="32">32 bars</option><option value="64">64 bars</option></select></div>
+        <div class="row"><label for="rampStep">Speed trainer</label><select id="rampStep"><option value="0">Off</option><option value="1">Add 1 bpm</option><option value="2">Add 2 bpm</option><option value="5">Add 5 bpm</option><option value="10">Add 10 bpm</option></select></div>
+        <div class="row" id="row-rampEvery"><label for="rampEvery">Every</label><select id="rampEvery"><option value="1">bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select></div>
+        <div class="row" id="row-rampMax"><label for="rampMax">Up to</label><div class="rng"><input id="rampMax" type="number" min="40" max="300" step="1" inputmode="numeric"><span>bpm</span></div></div>
+        <div class="row"><label for="tol">Target window</label><select id="tol"><option value="5">±5 ms, studio tight</option><option value="10">±10 ms</option><option value="15">±15 ms</option><option value="20">±20 ms, relaxed</option><option value="30">±30 ms, starting out</option></select></div>
+      </div>
+
+      <div class="tabp" data-p="click" role="tabpanel" hidden>
+        <div class="row"><label for="clickMode">Click plays</label><select id="clickMode"><option value="all">Every bar</option><option value="gap-2-2">2 bars on, 2 off</option><option value="gap-1-1">1 bar on, 1 off</option><option value="gap-4-4">4 bars on, 4 off</option><option value="gap-1-3">1 bar on, 3 off</option><option value="countin">Count-in only</option></select></div>
+        <div class="row"><label for="ciBars">Count-in</label><select id="ciBars"><option value="1">1 bar</option><option value="2">2 bars</option></select></div>
+        <div class="row"><label for="sound">Sound</label><div><select id="sound"><option value="beep">Beep</option><option value="wood">Woodblock</option><option value="hat">Hi-hat</option></select><p id="soundHint" class="hint" hidden>Speaker mode uses a filtered beep.</p></div></div>
+        <div class="row"><label for="vol">Volume</label><input id="vol" class="live-ok" type="range" min="0.05" max="1" step="0.05"></div>
+        <div class="row"><span class="lab">Accent</span><label class="chk"><input type="checkbox" id="accent"> Louder beat 1</label></div>
+        <div class="row"><span class="lab">Guide notes</span><label class="chk"><input type="checkbox" id="guide"> Play the written rhythm during reading takes (headphones only)</label></div>
+        <div class="row"><span class="lab">Subdivisions</span><label class="chk"><input type="checkbox" id="subClick"> Click every subdivision</label></div>
+      </div>
+
+      <div class="tabp" data-p="input" role="tabpanel" hidden>
+        <div class="row"><label for="src">Listen to</label><select id="src"><option value="mic">Microphone or interface</option><option value="sim">Demo player (no mic)</option></select></div>
+        <div class="row" id="row-style"><label for="style">Demo player</label><select id="style"><option value="rusher">Rushes as it goes</option><option value="dragger">Drags behind</option><option value="pro">Steady session pro</option></select></div>
+        <div class="row mic"><label for="device">Input device</label><select id="device"><option value="">System default</option></select></div>
+        <div class="row mic"><label for="channel">Channel</label><select id="channel"><option value="mix">Both, mixed</option><option value="l">Left, input 1</option><option value="r">Right, input 2</option></select></div>
+        <div class="row mic"><span class="lab">Speakers</span><label class="chk"><input type="checkbox" id="speaker"> Filter the click out of the mic</label></div>
+        <div class="row mic"><span class="lab">Latency</span><div class="lat"><button id="latDn" class="sq" aria-label="Less latency">−</button><output id="latOut">0 ms</output><button id="latUp" class="sq" aria-label="More latency">+</button><button id="cal" class="ghost">Auto-sync…</button></div></div>
+        <div class="row"><span class="lab">Screen sync</span><div class="lat"><button id="syncDn" class="sq live-ok" aria-label="Show the beat earlier">−</button><output id="syncOut">0 ms</output><button id="syncUp" class="sq live-ok" aria-label="Show the beat later">+</button></div></div>
+        <div class="row"><label for="sens">Sensitivity</label><input id="sens" class="live-ok" type="range" min="1" max="10" step="1"></div>
+        <div class="row"><span class="lab">Input level</span><div class="lvl"><i id="lvl"></i></div></div>
+      </div>
+      <p id="msg" class="msg" aria-live="polite"></p>
+    </section>
+  </div>
+</div></main>
+
+<section class="band results" id="results"><div class="in">
+  <div class="reshead">
+    <div><h2 id="verdict"></h2><p id="sub2" class="lede"></p><p id="check" class="check"></p></div>
+    <div class="acts"><button id="play" class="ghost">Listen back</button><button id="wav" class="ghost">Download audio</button><button id="csv" class="ghost">Download data</button></div>
+  </div>
+  <div class="charts">
+    <figure><figcaption>Where your notes landed</figcaption><div class="fig sm" id="hist"></div></figure>
+    <figure><figcaption>Timing across the take</figcaption><div class="fig sm" id="drift"></div></figure>
+    <figure><figcaption>Where you're early or late</figcaption><div id="breakdown" class="breakdown"></div></figure>
+  </div>
+</div></section>
+
+<section class="band progress" id="progress"><div class="in">
+  <div class="reshead">
+    <div><h2>Progress</h2><p id="progSub" class="lede"></p></div>
+    <div class="acts"><button id="clearHist" class="ghost">Clear history</button></div>
+  </div>
+  <figure class="wide"><figcaption>Timing score by take</figcaption><div class="fig sm" id="prog"></div></figure>
+  <div class="scroll"><table class="hist" id="histTable">
+    <thead><tr><th>When</th><th class="r">Tempo</th><th>Grid</th><th class="r">Notes</th><th class="r">Average</th><th class="r">Spread</th><th class="r">Score</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</div></section>
+
+<footer class="band foot"><div class="in">
+  <p>How it works: clicks are scheduled on the Web Audio clock, and an AudioWorklet stamps every input sample with that same clock. Spectral-flux onset detection finds each pick attack, refines it to the exact sample, subtracts your calibrated latency, and matches it to the nearest grid point. The timing score gives each expected note up to 1 point, falling to 0 at 40 ms off; missed notes score 0.</p>
+  <p>Your audio never leaves this computer. Settings and saved takes live in this browser.</p>
+</div></footer>
+
+<dialog id="calDlg" class="dlg" aria-labelledby="calTitle">
+  <h2 id="calTitle">Auto-sync</h2>
+  <p class="lede">Sound takes time to leave your computer and to come back in through the mic. Auto-sync measures that delay, so every note is placed exactly where you played it.</p>
+  <div id="calSetup">
+    <ol class="steps">
+      <li><b>Use the setup you'll play with:</b> the same headphones or speakers and the same input. Bluetooth headphones add a lot of delay, so sync again whenever you switch.</li>
+      <li><b>Hold an earcup right against the microphone</b>, or point the speaker at it, and turn the volume up.</li>
+      <li><b>Stay quiet for about 10 seconds</b> while 10 short chirps play.</li>
+    </ol>
+    <div class="dlgrow"><span class="lab">Mic level</span><div class="lvl"><i id="calLvl"></i></div></div>
+    <p class="hint">Guitar plugged straight into an audio interface with no mic? Hold the earcup against a mic on the same interface, or connect one of its outputs to an input with a cable and choose that input.</p>
+  </div>
+  <div id="calRun" hidden>
+    <div class="calbig"><output id="calVal">—</output><span id="calLbl">Listening</span></div>
+    <div class="calticks" id="calTicks" aria-hidden="true"></div>
+  </div>
+  <p id="calMsg" class="msg" aria-live="polite"></p>
+  <div class="dlgacts">
+    <button id="calCancel" class="ghost">Cancel</button>
+    <button id="calAgain" class="ghost" hidden>Measure again</button>
+    <button id="calGo" class="go">Start</button>
+  </div>
+</dialog>
+
+<div id="pal" aria-hidden="true"><span data-k="ink" style="color:var(--ink)"></span><span data-k="muted" style="color:var(--muted)"></span><span data-k="grid" style="color:var(--grid)"></span><span data-k="wave" style="color:var(--wave)"></span><span data-k="band" style="color:var(--band)"></span><span data-k="silent" style="color:var(--silent)"></span><span data-k="early" style="color:var(--early)"></span><span data-k="late" style="color:var(--late)"></span><span data-k="ok" style="color:var(--ok)"></span></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

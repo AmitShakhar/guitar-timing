@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Auto-sync maths test</title></head>
+<body><pre id="out"></pre>
+<script type="module">
+// Checks js/calib.js on synthetic recordings: a known delay, a crude headphone/mic band-pass, a room echo,
+// noise and, in one case, flipped polarity. Logs CALTEST lines (headless Chrome: --enable-logging=stderr).
+import { makeProbe, locate, summarize, CAL } from '../js/calib.js';
+const log = s => { console.log('CALTEST ' + s); document.getElementById('out').textContent += s + '\n'; };
+const sr = 48000, probe = makeProbe(sr), pre = Math.round(CAL.pre * sr);
+const len = pre + Math.round(CAL.maxLag * sr) + probe.length;
+function sim(delay, gain, noise, flip) {
+  const x = new Float32Array(len + 2), D = pre + delay * sr, i0 = Math.floor(D), fr = D - i0;
+  for (let i = 0; i < probe.length; i++) { x[i0 + i] += (1 - fr) * probe[i] * gain; x[i0 + i + 1] += fr * probe[i] * gain; }
+  let lp = 0, hpPrev = 0, hpOut = 0; const y = new Float32Array(len);
+  for (let i = 0; i < len; i++) { hpOut = 0.97 * (hpOut + x[i] - hpPrev); hpPrev = x[i]; lp += 0.35 * (hpOut - lp); y[i] = lp; }
+  const e = Math.round(0.007 * sr); for (let i = len - 1; i >= e; i--) y[i] += 0.5 * y[i - e];
+  for (let i = 0; i < len; i++) y[i] = (flip ? -1 : 1) * y[i] + noise * (Math.random() * 2 - 1);
+  return y;
+}
+let worst = 0;
+for (const [d, g, n, f] of [[0.0123, 0.3, 0.01, 0], [0.137, 0.02, 0.01, 1], [0.2851, 0.005, 0.01, 0], [0.45, 0.003, 0.01, 0], [0.59, 0.01, 0.01, 0]]) {
+  const r = locate(sim(d, g, n, f), probe, sr, pre / sr), err = Math.abs(r.lag - d) * 1000;
+  worst = Math.max(worst, err);
+  log(`true ${(d * 1000).toFixed(2)} ms  got ${(r.lag * 1000).toFixed(2)} ms  q ${r.q.toFixed(1)}  (signal ${g}, noise ${n}${f ? ', flipped' : ''})`);
+}
+const qs = Array.from({ length: 20 }, () => locate(sim(0.1, 0, 0.01, 0), probe, sr, pre / sr).q);
+log(`noise only: max q ${Math.max(...qs).toFixed(1)} over 20 tries (threshold ${CAL.qMin})`);
+const list = Array.from({ length: 10 }, (_, i) => i === 3 ? { lag: 0.3, q: 9 } : locate(sim(0.0874, 0.01, 0.01, 0), probe, sr, pre / sr));
+const s = summarize(list);
+log(`summary of 10 (one bogus): ok=${s.ok} lat ${(s.lat * 1000).toFixed(2)} ms from ${s.n}, spread ${(s.spread * 1000).toFixed(2)} ms`);
+log(`worst error ${worst.toFixed(3)} ms; ${worst < 0.1 && s.ok && Math.abs(s.lat - 0.0874) < 1e-4 && Math.max(...qs) < CAL.qMin ? 'PASS' : 'FAIL'}`);
+</script></body></html>
