@@ -494,7 +494,7 @@ function zoomUI() {
   if (S.zoom < zMin()) S.zoom = zMin(); // e.g. after a take at a faster tempo
   const z = S.zoom, beats = shown ? shown.grid.beats : S.beats, n = v => String(+v.toFixed(1)), secs = z * barSecs();
   $('#zoomIn').disabled = z <= zMin() * 1.0001; $('#zoomOut').disabled = z >= ZMAX - 1e-9;
-  $('#zoomLbl').textContent = z >= 1 ? `${n(z)} bar${z === 1 ? '' : 's'}`
+  $('#zoomLbl').textContent = z >= 1 ? `${n(z)} bar${n(z) === '1' ? '' : 's'}`
     : z * beats >= 1 ? `${n(z * beats)} beat${n(z * beats) === '1' ? '' : 's'}`
       : secs >= 0.1 ? `${Math.round(secs * 1000)} ms` : `${n(secs * 1000)} ms`;
 }
@@ -609,8 +609,8 @@ $('#cal').addEventListener('click', openCal);
 $('#calTop').addEventListener('click', openCal);
 $$('.tabs button').forEach(b => b.addEventListener('click', () => { S.tab = b.dataset.tab; save(); showTab(); }));
 $('#scrub').addEventListener('input', e => { if (!shown) return; const [lo, hi] = scrollRange(shown); scrollT = lo + (hi - lo) * e.target.value / 1000; dirty = true; });
-$('#zoomIn').addEventListener('click', () => zoom(0.5));
-$('#zoomOut').addEventListener('click', () => zoom(2));
+$('#zoomIn').addEventListener('click', () => zoom(1 / 1.5));
+$('#zoomOut').addEventListener('click', () => zoom(1.5));
 $('#play').addEventListener('click', () => mode === 'play' ? stopPlayback() : startPlayback());
 $('#wav').addEventListener('click', () => {
   const tk = shown; if (!tk || !tk.rec) return;
@@ -643,6 +643,8 @@ $('#helpBtn').addEventListener('click', () => { const h = $('#help'); h.hidden =
 const cv = $('#lane');
 // The timeline handles every touch itself (CSS touch-action: none), so the phone's browser can't take a gesture over:
 // two fingers pinch to zoom and pan; one finger sideways scrolls the take; one finger up or down still scrolls the page.
+// Zoom sensitivity: one mouse-wheel notch (deltaY 100) zooms 1.25x; a pinch zooms by the finger spread to the power 0.6.
+const WHEEL_ZOOM = Math.log(1.25) / 100, PINCH_ZOOM = 0.6;
 let drag = null, pinch = null;
 const touches = new Map();
 const laneX = e => e.clientX - cv.getBoundingClientRect().left;
@@ -662,7 +664,7 @@ cv.addEventListener('pointermove', e => {
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (touches.size === 2 && pinch) {
     const p = pinchState();
-    if (p.d > 10 && pinch.d > 10) zoom(pinch.d / p.d, p.x);
+    if (p.d > 10 && pinch.d > 10) zoom(Math.pow(pinch.d / p.d, PINCH_ZOOM), p.x);
     if (mode === 'idle') setScroll(scrollT - (p.x - pinch.x) * span(shown) / cv.clientWidth); // move with the fingers
     pinch = p; return;
   }
@@ -686,9 +688,9 @@ function onLaneWheel(e) {
     e.preventDefault(); // instead of scrolling sideways or zooming the whole page
     // With Shift held, Windows and macOS turn the wheel sideways: the turn then arrives as deltaX.
     const raw = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-    const dy = Math.max(-60, Math.min(60, e.deltaMode === 1 ? raw * 20 : e.deltaMode === 2 ? raw * 400 : raw));
+    const dy = Math.max(-100, Math.min(100, e.deltaMode === 1 ? raw * 33 : e.deltaMode === 2 ? raw * 400 : raw));
     const x = laneX(e);
-    zoom(Math.exp(dy * 0.012), x >= 0 && x <= cv.clientWidth ? x : undefined);
+    zoom(Math.exp(dy * WHEEL_ZOOM), x >= 0 && x <= cv.clientWidth ? x : undefined);
   } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && mode === 'idle') {
     e.preventDefault();
     setScroll(scrollT + e.deltaX / (cv.clientWidth / span(shown)));
@@ -713,8 +715,8 @@ document.addEventListener('keydown', e => {
     case 'n': case 'N': newMusic(); break;
     case 'h': case 'H': if (S.read || (shown && shown.grid.read)) startListen(); break;
     case 'p': case 'P': mode === 'play' ? stopPlayback() : startPlayback(); break;
-    case '+': case '=': zoom(0.5); break;
-    case '-': case '_': zoom(2); break;
+    case '+': case '=': zoom(1 / 1.5); break;
+    case '-': case '_': zoom(1.5); break;
   }
 });
 
