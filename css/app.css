@@ -53,6 +53,7 @@ input[type=range]{accent-color:var(--ink);height:44px;margin:0;width:100%}
 .sheetbtns{display:flex;gap:6px;flex:none}
 #hear.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 #sheet.seek{cursor:pointer}
+#writeOwn.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .zoomlbl{min-width:4.6em;text-align:center;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
 .composer{background:var(--panel);border-radius:14px;padding:12px 14px;margin-bottom:10px}
 .comphead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px 16px;flex-wrap:wrap;margin-bottom:8px}

@@ -45,7 +45,7 @@ Israeli advertising rules and similar apps. The privacy policy is [`privacy.html
   music. *Guide notes* (Click tab) plays the rhythm softly during reading takes, for headphone users.
   **Click anywhere in the sheet music** to hear it from that note (after a bar of count-in); click again while it
   plays to jump.
-- **My own rhythm**: choose *Play → My own rhythm* and write the notes first in the step editor under the sheet
+- **My own rhythm**: press **✎ Write notes** (next to Tap tempo), or choose *Play → My own rhythm*, and write the notes first in the step editor under the sheet
   (one box per sixteenth: click for a note, again for a silence, again to clear; a note lasts until the next box you set).
   Add, copy and remove bars; the sheet shows it as notation as you write. Then press Start and play it: it is scored
   like a reading take, repeats to the length you choose, or plays *once through*. It's saved with your settings and
@@ -56,9 +56,10 @@ Israeli advertising rules and similar apps. The privacy policy is [`privacy.html
   timing score, streaks and running stats.
 - **After a take**: a plain-language verdict, a histogram, timing across the take, and breakdowns by beat of the bar,
   by position in the beat ("late on the *and*") and with vs without the click. Listen back with the click,
-  drag or zoom the timeline, download the audio (WAV) or the notes (CSV). Zoom runs from 16 bars down to a single
-  beat: use − / +, Ctrl + scroll or a trackpad pinch (zooms around the pointer), a two-finger pinch on touch screens,
-  or double-click the timeline (Shift + double-click zooms out).
+  drag or zoom the timeline, download the audio (WAV) or the notes (CSV). Zoom runs from 64 bars down to 4 ms
+  across the screen: use **Ctrl + scroll** (or a trackpad pinch) over the timeline, which zooms around the pointer,
+  − / +, a two-finger pinch on touch screens, or double-click (Shift + double-click zooms out). Zoomed in, the
+  timeline draws the recording's actual waveform, down to single samples, with a millisecond scale bar.
 - **Progress**: every take is saved in this browser with a score trend; reopen or delete any of them.
 - **Shortcuts**: Space start/stop · ↑↓ tempo (Shift for 5) · T tap tempo · N new reading music · P listen back · ←→ scroll · +/− zoom.
 

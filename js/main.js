@@ -36,9 +36,9 @@ if (selftest) {
   for (const [k, v] of Object.entries(testArgs)) if (k in S) S[k] = isNaN(+v) ? v : +v;
 }
 const save = () => { if (!selftest) try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch (e) { } };
-// Timeline zoom, in bars on screen: from a quarter of a bar (single notes up close) to 16 bars.
-const ZMIN = 0.25, ZMAX = 16;
-S.zoom = Math.max(ZMIN, Math.min(ZMAX, +S.zoom || 2));
+// Timeline zoom, in bars on screen: from 64 bars down to a few milliseconds (single samples of the recording).
+const ZMAX = 64, SPAN_MIN = 0.004; // seconds across the whole lane at the deepest zoom
+S.zoom = Math.max(1e-4, Math.min(ZMAX, +S.zoom || 2));
 S.pattern = fitPattern(S.pattern, S.beats);
 if (selftest && testArgs.pat) S.pattern = fitPattern(decodeURIComponent(testArgs.pat).split('|'), S.beats); // #selftest&read=2&pat=x---x-x-|x.x.x---
 const custom = () => S.read === 2;
@@ -58,7 +58,20 @@ eng.onTick = pump;
 
 const clickOpts = () => ({ sound: S.sound, vol: S.vol, speaker: S.speaker && S.src === 'mic' });
 const parseClick = v => { if (v.startsWith('gap')) { const [, a, b] = v.split('-'); return { mode: 'gap', on: +a, off: +b }; } return { mode: v, on: 2, off: 2 }; };
-const span = tk => Math.max(0.25, S.zoom * tk.grid.beats * 60 / tk.grid.bpm);
+const span = tk => Math.max(SPAN_MIN, S.zoom * tk.grid.beats * 60 / tk.grid.bpm);
+// The take's recording as one array of samples, for drawing the real waveform when zoomed in far.
+function samplesOf(tk) {
+  if (!tk || tk.live || !tk.rec || !tk.rec.length) return null;
+  if (!tk.flat) {
+    const r = tk.rec, f0 = r[0].f, last = r[r.length - 1], len = last.f + last.d.length - f0;
+    if (len <= 0) return null;
+    const data = new Float32Array(len); let peak = 0;
+    for (const c of r) { const o = c.f - f0; if (o >= 0 && o + c.d.length <= len) data.set(c.d, o); }
+    for (let i = 0; i < len; i++) { const a = Math.abs(data[i]); if (a > peak) peak = a; }
+    tk.flat = { data, f0, peak };
+  }
+  return tk.flat;
+}
 const liveT = () => eng.ctx.currentTime - eng.outLat() - S.sync / 1000;
 function msg(t, err) { const m = $('#msg'); m.textContent = t; m.classList.toggle('err', !!err); }
 function setStatus(t) { const el = $('#status'); if (el.textContent !== t) el.textContent = t; }
@@ -465,9 +478,12 @@ function setScroll(t) {
   dirty = true;
 }
 // Zoom the timeline by a factor (<1 zooms in). ax: a point on the lane (CSS px) to keep still, e.g. under the mouse.
+const barSecs = () => shown ? shown.grid.beats * 60 / shown.grid.bpm : S.beats * 60 / S.bpm;
+const zMin = () => SPAN_MIN / barSecs();
 function zoom(f, ax) {
-  const z = Math.round(Math.max(ZMIN, Math.min(ZMAX, S.zoom * f)) * 1000) / 1000;
-  if (z === S.zoom) return;
+  let z = Math.max(zMin(), Math.min(ZMAX, S.zoom * f));
+  if (z >= 0.999 && Math.abs(z - Math.round(z)) < 0.01) z = Math.round(z); // land on whole bars when stepping by 2
+  if (Math.abs(z - S.zoom) < 1e-9 * z) return;
   const W = cv.clientWidth, still = shown && mode === 'idle' && ax !== undefined && W;
   const ta = still ? scrollT + (ax - 0.7 * W) * span(shown) / W : 0; // time under the anchor point
   S.zoom = z; save(); zoomUI();
@@ -475,9 +491,12 @@ function zoom(f, ax) {
   dirty = true;
 }
 function zoomUI() {
-  const z = S.zoom, beats = shown ? shown.grid.beats : S.beats, n = v => String(+v.toFixed(1));
-  $('#zoomIn').disabled = z <= ZMIN + 1e-9; $('#zoomOut').disabled = z >= ZMAX - 1e-9;
-  $('#zoomLbl').textContent = z >= 1 ? `${n(z)} bar${z === 1 ? '' : 's'}` : `${n(z * beats)} beat${z * beats === 1 ? '' : 's'}`;
+  if (S.zoom < zMin()) S.zoom = zMin(); // e.g. after a take at a faster tempo
+  const z = S.zoom, beats = shown ? shown.grid.beats : S.beats, n = v => String(+v.toFixed(1)), secs = z * barSecs();
+  $('#zoomIn').disabled = z <= zMin() * 1.0001; $('#zoomOut').disabled = z >= ZMAX - 1e-9;
+  $('#zoomLbl').textContent = z >= 1 ? `${n(z)} bar${z === 1 ? '' : 's'}`
+    : z * beats >= 1 ? `${n(z * beats)} beat${n(z * beats) === '1' ? '' : 's'}`
+      : secs >= 0.1 ? `${Math.round(secs * 1000)} ms` : `${n(secs * 1000)} ms`;
 }
 
 /* ---------- UI state ---------- */
@@ -507,6 +526,8 @@ function updateRows() {
   $('#newMusic').disabled = mode !== 'idle'; $('#newMusic').hidden = custom();
   $('#barsOnce').hidden = !custom();
   $('#composer').hidden = !custom() || mode === 'take';
+  const wo = $('#writeOwn'); wo.classList.toggle('on', custom()); wo.setAttribute('aria-pressed', String(custom())); wo.disabled = mode !== 'idle';
+  wo.textContent = custom() ? '✎ Writing my notes' : '✎ Write notes';
   $$('#composer button').forEach(b => b.disabled = mode !== 'idle' || (b.dataset.act === 'del' && S.pattern.length < 2));
   const hear = $('#hear');
   hear.textContent = mode === 'listen' ? '■ Stop' : '▶ Hear it'; hear.classList.toggle('on', mode === 'listen');
@@ -643,17 +664,20 @@ cv.addEventListener('pointermove', e => {
 const endDrag = e => { touches.delete(e.pointerId); if (touches.size < 2) cv.__pinch = null; drag = null; cv.classList.remove('drag'); };
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
 // Ctrl + wheel (and trackpad pinch, which arrives as Ctrl + wheel) zooms around the pointer; a sideways wheel scrolls.
-cv.addEventListener('wheel', e => {
+function onLaneWheel(e) {
   if (!shown) return;
   if (e.ctrlKey || e.metaKey) {
-    e.preventDefault();
-    const dy = Math.max(-60, Math.min(60, e.deltaMode === 1 ? e.deltaY * 20 : e.deltaY));
-    zoom(Math.exp(dy * 0.012), laneX(e));
+    e.preventDefault(); // instead of zooming the whole page
+    const dy = Math.max(-60, Math.min(60, e.deltaMode === 1 ? e.deltaY * 20 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY));
+    const x = laneX(e);
+    zoom(Math.exp(dy * 0.012), x >= 0 && x <= cv.clientWidth ? x : undefined);
   } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && mode === 'idle') {
     e.preventDefault();
     setScroll(scrollT + e.deltaX / (cv.clientWidth / span(shown)));
   }
-}, { passive: false });
+}
+cv.addEventListener('wheel', onLaneWheel, { passive: false });
+$('#scrubrow').addEventListener('wheel', onLaneWheel, { passive: false });
 cv.addEventListener('dblclick', e => { if (shown) zoom(e.shiftKey ? 2 : 0.5, laneX(e)); });
 
 document.addEventListener('keydown', e => {
@@ -776,6 +800,13 @@ $('#compBars').addEventListener('click', e => {
   } else if (btn.dataset.act === 'dup') { p.splice(b + 1, 0, p[b]); setPattern(p); }
   else if (btn.dataset.act === 'del' && p.length > 1) { p.splice(b, 1); setPattern(p); }
 });
+// "✎ Write notes": switch to My own rhythm and bring the editor into view (click again to go back to the grid).
+$('#writeOwn').addEventListener('click', () => {
+  if (mode !== 'idle') return;
+  const on = !custom();
+  S.read = on ? 2 : 0; save(); syncUI(); onSetting('read');
+  if (on) requestAnimationFrame(() => { $('#composer').scrollIntoView({ behavior: 'smooth', block: 'center' }); const c = $('#compBars .cell'); if (c) c.focus({ preventScroll: true }); });
+});
 $('#addBar').addEventListener('click', () => { if (mode === 'idle' && S.pattern.length < 32) setPattern([...S.pattern, blankBar(S.beats)]); });
 let clearPatArmed = 0;
 $('#clearPat').addEventListener('click', () => {
@@ -830,7 +861,7 @@ function loop() {
   } else if (mode === 'play' && pb) {
     const vt = pb.T0 + (eng.ctx.currentTime - eng.outLat() - pb.P);
     setScroll(vt);
-    drawLane(cv, pal, pb.tk, scrollT, { span: span(pb.tk), tol: S.tol, moving: true });
+    drawLane(cv, pal, pb.tk, scrollT, { span: span(pb.tk), tol: S.tol, moving: true, samples: samplesOf(pb.tk) });
     sheetFrame(scrollT);
     dirty = false;
   } else if (mode === 'listen' && lis) {
@@ -841,7 +872,7 @@ function loop() {
     sheetFrame(vt);
   } else if (dirty) {
     dirty = false; $('#count').textContent = '';
-    drawLane(cv, pal, shown, scrollT, { span: shown ? span(shown) : 4, tol: S.tol, moving: false });
+    drawLane(cv, pal, shown, scrollT, { span: shown ? span(shown) : 4, tol: S.tol, moving: false, samples: samplesOf(shown) });
     sheetFrame(scrollT);
   }
 }
@@ -859,6 +890,7 @@ function report(tk) {
   console.log('SELFTEST sub ' + $('#sub2').textContent);
   console.log('SELFTEST grid bars=' + tk.grid.barStart.length + ' bpms=' + JSON.stringify([...new Set(tk.grid.barBpm)]) + ' aud=' + tk.grid.barAud.map(a => a ? 1 : 0).join('') + ' status=' + $('#status').textContent + ' note=' + $('#laneNote').textContent);
   console.log('SELFTEST breakdown ' + $('#breakdown').textContent.replace(/\s+/g, ' ').slice(0, 300));
+  if (testArgs.zoomtest) setTimeout(zoomTest, 100);
   console.log('SELFTEST outLat ' + eng.outLat().toFixed(4) + ' sr ' + eng.sr + ' gaps ' + JSON.stringify((tk.det.gapAt || []).map(t => +((t - tk.grid.m0) / tk.grid.G[0].step).toFixed(2))) + ' (in grid steps from bar 1)');
 }
 
@@ -901,19 +933,35 @@ else if (selftest && testArgs.fake) { // #selftest&fake=1&read=1 : show a finish
   grid.G.forEach((p, k) => { const off = human(p, k, grid.G.length, 'rusher', Math.random); if (off !== null) tk.byK[k] = { k, t: p.t + off / 1000, off }; });
   tk.stopT = grid.end; render(tk);
   console.log('SELFTEST fake ' + JSON.stringify({ bars: grid.barStart.length, notes: grid.G.length, score: grid.score.slice(0, 2).map(ev => ev.map(e => (e.rest ? 'r' : 'n') + e.d).join(' ')) }));
-  if (testArgs.zoomtest) { // zoom in and out around a point: the moment under it must not move
-    const W = cv.clientWidth, ax = W * 0.3, at = () => scrollT + (ax - 0.7 * W) * span(shown) / W;
-    setScroll(scrollT + 2); const before = at(), z0 = S.zoom, res = [];
-    for (const f of [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 4, 1.37]) { zoom(f, ax); res.push([S.zoom, +(at() - before).toFixed(5), $('#zoomLbl').textContent]); }
-    console.log('SELFTEST zoom ' + JSON.stringify({ z0, W, res, inDisabled: $('#zoomIn').disabled }));
-  }
+  if (testArgs.zoomtest) zoomTest();
 }
 else if (selftest && testArgs.hear) setTimeout(() => { // #selftest&read=1&hear=1 (&from=3.6 : from bar 4, 7th sixteenth)
   console.log('SELFTEST hear starting');
   const [fb, fs] = String(testArgs.from || '').split('.');
   startListen(testArgs.from ? { bar: +fb, slot: +(fs || 0) } : undefined);
 }, 300);
+else if (selftest && testArgs.write) setTimeout(() => { $('#writeOwn').click(); console.log('SELFTEST write ' + JSON.stringify({ read: S.read, composer: !$('#composer').hidden, bars: S.pattern.length, button: $('#writeOwn').textContent })); }, 300); // #selftest&nostart=1&write=1
 else if (selftest && !testArgs.nostart) setTimeout(() => {
   console.log('SELFTEST starting ' + JSON.stringify(testArgs)); start();
   if (testArgs.stop) setTimeout(() => { console.log('SELFTEST pressing stop'); finish(); }, +testArgs.stop * 1000);
 }, 300);
+
+// #selftest&zoomtest=1 : Ctrl + wheel over the timeline, all the way in and back out. The moment under the
+// pointer must not move, and the page must not zoom. After a real take it also logs pictures of the deep zoom.
+function zoomTest() {
+  const W = cv.clientWidth, r = cv.getBoundingClientRect(), cx0 = Math.round(r.left + W * 0.3), ax = cx0 - r.left; // events carry whole pixels
+  const at = () => scrollT + (ax - 0.7 * W) * span(shown) / W;
+  setScroll(scrollT + 1); const before = at(), res = [];
+  const wheel = dy => { const ev = new WheelEvent('wheel', { deltaY: dy, ctrlKey: true, clientX: cx0, clientY: r.top + 60, cancelable: true, bubbles: true }); cv.dispatchEvent(ev); return ev.defaultPrevented; };
+  for (let i = 0; i < 16; i++) { const p = wheel(-100); res.push([+S.zoom.toPrecision(3), +((at() - before) * 1e6).toFixed(2) + 'us', $('#zoomLbl').textContent, p]); }
+  const deepest = { spanMs: +(span(shown) * 1000).toFixed(2), inDisabled: $('#zoomIn').disabled };
+  for (let i = 0; i < 4; i++) wheel(100);
+  console.log('SELFTEST zoom ' + JSON.stringify({ res, deepest, after4out: $('#zoomLbl').textContent, drift: +((at() - before) * 1e6).toFixed(2) + 'us' }));
+  const h = Object.values(shown.byK)[2];
+  if (!shown.rec || !h) return;
+  const shot = (secs, tag) => new Promise(done => {
+    S.zoom = secs / barSecs(); zoomUI(); setScroll(h.t + 0.2 * span(shown)); dirty = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => { console.log(`SELFTEST lanepng ${tag} ${$('#zoomLbl').textContent} ` + cv.toDataURL('image/png')); done(); }));
+  });
+  shot(0.3, 'minmax').then(() => shot(0.012, 'samples'));
+}

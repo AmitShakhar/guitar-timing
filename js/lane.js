@@ -3,6 +3,33 @@ import { cls } from './analysis.js';
 import { H } from './dsp.js';
 import { firstAfter } from './grid.js';
 
+// The recorded samples themselves: a min/max band per pixel, or, zoomed in further, a line through every
+// sample with a dot on each once they're far enough apart to see.
+function drawSamples(cx, pal, sm, tk, L) {
+  const { data, f0, peak } = sm, n = data.length, sr = tk.sr, hh = (L.wBot - L.wTop) / 2;
+  const sc = 0.95 * hh / Math.max(peak, 1e-4);
+  const sAt = x => (L.vt + (x - L.px) / L.pps + tk.lat) * sr - f0; // sample position under screen x
+  const spp = sr / L.pps;
+  cx.fillStyle = pal.wave; cx.strokeStyle = pal.wave;
+  if (spp >= 1) {
+    for (let x = 0; x < L.W; x++) {
+      const a = Math.max(0, Math.floor(sAt(x))), b = Math.min(n, Math.ceil(sAt(x + 1)));
+      if (b <= a) continue;
+      let lo = Infinity, hi = -Infinity;
+      for (let i = a; i < b; i++) { const v = data[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      cx.fillRect(x, L.wMid - hi * sc, 1, Math.max(1, (hi - lo) * sc));
+    }
+    return;
+  }
+  const a = Math.max(0, Math.floor(sAt(0)) - 1), b = Math.min(n - 1, Math.ceil(sAt(L.W)) + 1);
+  if (b <= a) return;
+  const xOf = i => L.X((i + f0) / sr - tk.lat);
+  cx.lineWidth = 1.5; cx.beginPath();
+  for (let i = a; i <= b; i++) { const x = xOf(i), y = L.wMid - data[i] * sc; if (i === a) cx.moveTo(x, y); else cx.lineTo(x, y); }
+  cx.stroke();
+  if (L.pps / sr >= 6) for (let i = a; i <= b; i++) { cx.beginPath(); cx.arc(xOf(i), L.wMid - data[i] * sc, 2, 0, 7); cx.fill(); }
+}
+
 export function drawLane(cv, pal, tk, vt, o) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, Hc = cv.clientHeight;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hc * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); }
@@ -75,10 +102,12 @@ export function drawLane(cv, pal, tk, vt, o) {
     cx.fillStyle = pal.ink; cx.font = font(700, 13); cx.textAlign = 'left'; cx.fillText('end', x + 4, 17);
   }
 
-  // waveform
+  // waveform: the real samples when zoomed in further than the loudness outline's resolution, else the outline
   const src = tk.live ? tk.det : tk;
   const env = src && src.env, eF0 = src ? src.envF0 : -1, mx = (src && src.envMax) || 0.02;
-  if (env && env.length && eF0 >= 0) {
+  const sm = o.samples, sppx = sm ? tk.sr / pps : Infinity; // recording samples per screen pixel
+  if (sm && sppx < H * 1.5) drawSamples(cx, pal, sm, tk, { W, X, pps, px, vt, wTop, wBot, wMid });
+  else if (env && env.length && eF0 >= 0) {
     const sr = tk.sr, i0 = Math.max(0, Math.floor(((tL + tk.lat) * sr - eF0) / H)), i1 = Math.min(env.length - 1, Math.ceil(((tR + tk.lat) * sr - eF0) / H)), hh = (wBot - wTop) / 2;
     cx.fillStyle = pal.wave;
     let lx = null, acc = 0;
@@ -88,6 +117,16 @@ export function drawLane(cv, pal, tk, vt, o) {
       if (x !== lx) { flush(); lx = x; acc = a; } else if (a > acc) acc = a;
     }
     flush();
+  }
+
+  // time scale bar when zoomed in closer than a couple of beats
+  if (sp < 2 * 60 / g.bpm) {
+    const want = W / 6 / pps * 1000, nice = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].find(v => v >= want) || 1000;
+    const len = nice / 1000 * pps, x1 = W - 14, y = wBot - 4;
+    cx.strokeStyle = pal.ink; cx.fillStyle = pal.ink; cx.lineWidth = 2; cx.globalAlpha = 0.8;
+    cx.beginPath(); cx.moveTo(x1 - len, y - 4); cx.lineTo(x1 - len, y); cx.lineTo(x1, y); cx.lineTo(x1, y - 4); cx.stroke();
+    cx.font = font(700, 12); cx.textAlign = 'center'; cx.fillText(`${nice} ms`, x1 - len / 2, y - 7);
+    cx.globalAlpha = 1;
   }
 
   // error strip
