@@ -57,8 +57,9 @@ Israeli advertising rules and similar apps. The privacy policy is [`privacy.html
 - **After a take**: a plain-language verdict, a histogram, timing across the take, and breakdowns by beat of the bar,
   by position in the beat ("late on the *and*") and with vs without the click. Listen back with the click,
   drag or zoom the timeline, download the audio (WAV) or the notes (CSV). Zoom runs from 64 bars down to 4 ms
-  across the screen: use **Ctrl + scroll** (or a trackpad pinch) over the timeline, which zooms around the pointer,
-  − / +, a two-finger pinch on touch screens, or double-click (Shift + double-click zooms out). Zoomed in, the
+  across the screen: use **Shift + scroll** (Ctrl + scroll and a trackpad pinch work too) over the timeline, which zooms around the
+  pointer, **pinch with two fingers** on a phone (drag them to pan), − / +, or double-click (Shift + double-click zooms
+  out). On a phone, one finger sideways scrolls the take and up or down scrolls the page. Zoomed in, the
   timeline draws the recording's actual waveform, down to single samples, with a millisecond scale bar.
 - **Progress**: every take is saved in this browser with a score trend; reopen or delete any of them.
 - **Shortcuts**: Space start/stop · ↑↓ tempo (Shift for 5) · T tap tempo · N new reading music · P listen back · ←→ scroll · +/− zoom.

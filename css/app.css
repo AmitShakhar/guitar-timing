@@ -71,7 +71,7 @@ input[type=range]{accent-color:var(--ink);height:44px;margin:0;width:100%}
 .cacts{display:flex;flex:none}
 .cacts .mini{height:32px;padding:0 10px}
 .lane{height:clamp(260px,34vw,360px);background:var(--panel);border-radius:14px;overflow:hidden}
-#lane{cursor:grab;touch-action:pan-y}
+#lane{cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
 #lane.drag{cursor:grabbing}
 .count{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(72px,12vw,140px);font-weight:800;pointer-events:none}
 .count:empty{display:none}

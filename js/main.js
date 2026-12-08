@@ -641,34 +641,52 @@ $('#helpBtn').addEventListener('click', () => { const h = $('#help'); h.hidden =
 
 // drag to scroll the timeline after a take
 const cv = $('#lane');
-let drag = null;
-const touches = new Map(); // two fingers on the timeline: pinch to zoom
+// The timeline handles every touch itself (CSS touch-action: none), so the phone's browser can't take a gesture over:
+// two fingers pinch to zoom and pan; one finger sideways scrolls the take; one finger up or down still scrolls the page.
+let drag = null, pinch = null;
+const touches = new Map();
 const laneX = e => e.clientX - cv.getBoundingClientRect().left;
 const pinchState = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2 - cv.getBoundingClientRect().left }; };
 cv.addEventListener('pointerdown', e => {
   if (!shown) return;
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (touches.size === 2) { drag = null; cv.__pinch = pinchState(); return; }
-  if (mode !== 'idle') return;
-  drag = { x: e.clientX, t: scrollT }; cv.setPointerCapture(e.pointerId); cv.classList.add('drag');
+  try { cv.setPointerCapture(e.pointerId); } catch (err) { }
+  if (touches.size >= 2) { drag = null; cv.classList.remove('drag'); if (touches.size === 2) pinch = pinchState(); return; }
+  const touch = e.pointerType !== 'mouse';
+  if (!touch && mode !== 'idle') return;
+  drag = { x: e.clientX, y: e.clientY, t: scrollT, sy: window.scrollY, touch, axis: touch ? null : 'x' };
+  if (!touch) cv.classList.add('drag');
 });
 cv.addEventListener('pointermove', e => {
-  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (touches.size === 2 && cv.__pinch) {
+  if (!touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size === 2 && pinch) {
     const p = pinchState();
-    if (p.d > 10 && cv.__pinch.d > 10) zoom(cv.__pinch.d / p.d, p.x);
-    cv.__pinch = p; return;
+    if (p.d > 10 && pinch.d > 10) zoom(pinch.d / p.d, p.x);
+    if (mode === 'idle') setScroll(scrollT - (p.x - pinch.x) * span(shown) / cv.clientWidth); // move with the fingers
+    pinch = p; return;
   }
-  if (!drag) return; setScroll(drag.t - (e.clientX - drag.x) / (cv.clientWidth / span(shown)));
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.axis) { if (Math.hypot(dx, dy) < 8) return; drag.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y'; }
+  if (drag.axis === 'y') { window.scrollTo(window.scrollX, drag.sy - dy); return; }
+  if (mode === 'idle') setScroll(drag.t - dx * span(shown) / cv.clientWidth);
 });
-const endDrag = e => { touches.delete(e.pointerId); if (touches.size < 2) cv.__pinch = null; drag = null; cv.classList.remove('drag'); };
+const endDrag = e => {
+  touches.delete(e.pointerId);
+  if (touches.size < 2) pinch = null;
+  drag = null; cv.classList.remove('drag'); // lifting one finger of a pinch doesn't turn into a drag
+};
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
-// Ctrl + wheel (and trackpad pinch, which arrives as Ctrl + wheel) zooms around the pointer; a sideways wheel scrolls.
+cv.addEventListener('gesturestart', e => e.preventDefault()); // iOS Safari: no page zoom over the timeline
+// Shift + wheel or Ctrl + wheel (a trackpad pinch arrives as Ctrl + wheel) zooms around the pointer; a sideways wheel scrolls.
 function onLaneWheel(e) {
   if (!shown) return;
-  if (e.ctrlKey || e.metaKey) {
-    e.preventDefault(); // instead of zooming the whole page
-    const dy = Math.max(-60, Math.min(60, e.deltaMode === 1 ? e.deltaY * 20 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY));
+  if (e.shiftKey || e.ctrlKey || e.metaKey) {
+    e.preventDefault(); // instead of scrolling sideways or zooming the whole page
+    // With Shift held, Windows and macOS turn the wheel sideways: the turn then arrives as deltaX.
+    const raw = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    const dy = Math.max(-60, Math.min(60, e.deltaMode === 1 ? raw * 20 : e.deltaMode === 2 ? raw * 400 : raw));
     const x = laneX(e);
     zoom(Math.exp(dy * 0.012), x >= 0 && x <= cv.clientWidth ? x : undefined);
   } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && mode === 'idle') {
@@ -957,6 +975,24 @@ function zoomTest() {
   const deepest = { spanMs: +(span(shown) * 1000).toFixed(2), inDisabled: $('#zoomIn').disabled };
   for (let i = 0; i < 4; i++) wheel(100);
   console.log('SELFTEST zoom ' + JSON.stringify({ res, deepest, after4out: $('#zoomLbl').textContent, drift: +((at() - before) * 1e6).toFixed(2) + 'us' }));
+  // Shift + wheel, as Windows delivers it (turned sideways: deltaX) and as some mice do (deltaY)
+  const sw = (o) => { const z0 = S.zoom, ev = new WheelEvent('wheel', { ...o, shiftKey: true, clientX: cx0, clientY: r.top + 60, cancelable: true, bubbles: true }); cv.dispatchEvent(ev); return [+(S.zoom / z0).toFixed(3), ev.defaultPrevented]; };
+  const shiftRes = { inX: sw({ deltaX: -100 }), outX: sw({ deltaX: 100 }), inY: sw({ deltaY: -100 }), outY: sw({ deltaY: 100 }) };
+  const t0 = at(); for (let i = 0; i < 3; i++) sw({ deltaX: -100 }); const shiftDrift = +((at() - t0) * 1e6).toFixed(2);
+  // two-finger pinch on a touch screen: fingers 200 px apart spread to 400 px = 2x zoom in; the midpoint moves 100 px
+  const pe = (type, id, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 11, clientX: r.left + x, clientY: r.top + y, bubbles: true, cancelable: true }));
+  const zp = S.zoom;
+  pe('pointerdown', 11, 400, 120); pe('pointerdown', 12, 600, 120);
+  for (let s = 1; s <= 10; s++) pe('pointermove', 12, 600 + 20 * s, 120); // spread: 200 -> 400 px
+  const pinchZoom = +(S.zoom / zp).toFixed(3);
+  pe('pointerup', 12, 800, 120); pe('pointerup', 11, 400, 120);
+  // one finger up/down scrolls the page instead of the take
+  const sy0 = window.scrollY, st0 = scrollT;
+  pe('pointerdown', 13, 500, 200); for (let s = 1; s <= 6; s++) pe('pointermove', 13, 502, 200 - 20 * s); pe('pointerup', 13, 502, 80);
+  const vert = { pageScrolled: window.scrollY - sy0, takeMoved: scrollT !== st0 };
+  const sx0 = scrollT;
+  pe('pointerdown', 14, 500, 200); for (let s = 1; s <= 6; s++) pe('pointermove', 14, 500 - 30 * s, 203); pe('pointerup', 14, 320, 203);
+  console.log('SELFTEST gestures ' + JSON.stringify({ shiftRes, shiftDrift: shiftDrift + 'us', pinchZoom, vert, sideways: { takeMoved: +((scrollT - sx0) * 1000).toFixed(2) + 'ms' }, touchAction: getComputedStyle(cv).touchAction }));
   const h = Object.values(shown.byK)[2];
   if (!shown.rec || !h) return;
   const shot = (secs, tag) => new Promise(done => {
